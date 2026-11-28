@@ -52,6 +52,7 @@ import kotlin.concurrent.thread
 internal sealed interface CcidSessionOpenResult {
     class Ready(
         val session: CcidUsbSession,
+        val pin2RequiresChangeBeforeSigning: Boolean = false,
     ) : CcidSessionOpenResult {
         override fun toString(): String = "Ready"
     }
@@ -907,6 +908,7 @@ private fun NativeQualifiedSignResult.allowsQualifiedContextRestore(): Boolean =
                 NativeQualifiedSignFailure.CERTIFICATE_MISMATCH,
                 NativeQualifiedSignFailure.KEY_PROFILE_MISMATCH,
                 NativeQualifiedSignFailure.SIGNING_REJECTED,
+                NativeQualifiedSignFailure.PIN2_CHANGE_REQUIRED,
                 -> true
 
                 NativeQualifiedSignFailure.CARD_UNAVAILABLE,
@@ -1075,25 +1077,40 @@ internal class CcidUsbSessionOpener(
         }
     }
 
+    private data class InitialHealth(
+        val awaitsActivation: Boolean = false,
+        val pin2RequiresChangeBeforeSigning: Boolean = false,
+    )
+
     /**
-     * Whether the card still awaits activation, from the scheme the native
-     * core decides and the card's per-PIN records and counters, before any
-     * identity is cached: a card awaiting activation has no identity.
+     * Whether the card still awaits activation or requires changing an initial
+     * EstEID 2025 PIN 2, from the scheme the native core decides and the card's
+     * per-PIN records and counters, before any identity is cached: a card
+     * awaiting activation has no identity.
      */
-    private fun awaitsActivation(session: CcidUsbSession): Boolean {
+    private fun probeInitialHealth(session: CcidUsbSession): InitialHealth {
         val healthResult = session.probeCredentialHealth(readPinLengths = false)
         if (healthResult !is fi.refineid.android.core.CardManagementResult.Success) {
-            return false
+            return InitialHealth()
         }
         AppTrace.credentialHealth(healthResult.value)
-        return healthResult.value.activationNeeds.any
+        return InitialHealth(
+            awaitsActivation = healthResult.value.activationNeeds.any,
+            pin2RequiresChangeBeforeSigning = healthResult.value.pin2RequiresChangeBeforeSigning,
+        )
     }
 
     /** After a certificate is read successfully, the PIN1 preflight. */
-    private fun preparePastCertificate(session: CcidUsbSession): CcidSessionOpenResult {
+    private fun preparePastCertificate(
+        session: CcidUsbSession,
+        pin2RequiresChangeBeforeSigning: Boolean,
+    ): CcidSessionOpenResult {
         return when (val preflight = session.cachePin1Preflight()) {
             is NativePin1PreflightResult.Success -> {
-                CcidSessionOpenResult.Ready(session)
+                CcidSessionOpenResult.Ready(
+                    session = session,
+                    pin2RequiresChangeBeforeSigning = pin2RequiresChangeBeforeSigning,
+                )
             }
 
             is NativePin1PreflightResult.Failure -> {
@@ -1109,10 +1126,13 @@ internal class CcidUsbSessionOpener(
     }
 
     /** The certificate read of an activated card, then the PIN1 preflight. */
-    private fun prepareWithCertificate(session: CcidUsbSession): CcidSessionOpenResult =
+    private fun prepareWithCertificate(
+        session: CcidUsbSession,
+        pin2RequiresChangeBeforeSigning: Boolean,
+    ): CcidSessionOpenResult =
         when (val result = session.cacheAuthenticationCertificate()) {
             is NativeCertificateReadResult.Success -> {
-                preparePastCertificate(session)
+                preparePastCertificate(session, pin2RequiresChangeBeforeSigning)
             }
 
             is NativeCertificateReadResult.Failure -> {
@@ -1147,11 +1167,15 @@ internal class CcidUsbSessionOpener(
         return try {
             when (session.selectPkcs15Application()) {
                 NativeCardOperationResult.SUCCEEDED -> {
-                    if (awaitsActivation(session)) {
+                    val initialHealth = probeInitialHealth(session)
+                    if (initialHealth.awaitsActivation) {
                         retainSession = true
                         CcidSessionOpenResult.ActivationRequired(session)
                     } else {
-                        prepareWithCertificate(session).also { result ->
+                        prepareWithCertificate(
+                            session = session,
+                            pin2RequiresChangeBeforeSigning = initialHealth.pin2RequiresChangeBeforeSigning,
+                        ).also { result ->
                             if (result is CcidSessionOpenResult.Ready ||
                                 result is CcidSessionOpenResult.ActivationRequired
                             ) {

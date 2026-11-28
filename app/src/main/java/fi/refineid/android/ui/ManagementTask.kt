@@ -43,17 +43,40 @@ internal fun changeRefusalNotice(
 
 /**
  * The task a card's answer selects: activation while it awaits activation,
- * the reset of a locked PIN, otherwise the task already chosen.
+ * the reset of a locked PIN, Change PIN 2 when an EstEID 2025 initial PIN 2
+ * still requires change before signing, otherwise the task already chosen.
  */
 internal fun taskAfterAnswer(
     health: CredentialHealth?,
     current: ManagementTask,
 ): ManagementTask =
     when {
-        health == null -> current
-        health.activationNeeds.any -> ManagementTask.ACTIVATE_CARD
-        health.pin1State is NativePin1State.Locked -> ManagementTask.RESET_PIN1
-        health.pin2State is NativePin2State.Locked -> ManagementTask.RESET_PIN2
-        current == ManagementTask.ACTIVATE_CARD -> ManagementTask.CHANGE_PIN1
-        else -> current
+        health == null -> {
+            current
+        }
+
+        health.activationNeeds.any -> {
+            ManagementTask.ACTIVATE_CARD
+        }
+
+        health.pin1State is NativePin1State.Locked -> {
+            ManagementTask.RESET_PIN1
+        }
+
+        health.pin2State is NativePin2State.Locked -> {
+            ManagementTask.RESET_PIN2
+        }
+
+        health.pin2RequiresChangeBeforeSigning &&
+            (current == ManagementTask.CHANGE_PIN1 || current == ManagementTask.ACTIVATE_CARD) -> {
+            ManagementTask.CHANGE_PIN2
+        }
+
+        current == ManagementTask.ACTIVATE_CARD -> {
+            ManagementTask.CHANGE_PIN1
+        }
+
+        else -> {
+            current
+        }
     }

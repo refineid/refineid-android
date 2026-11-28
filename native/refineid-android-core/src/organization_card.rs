@@ -118,7 +118,7 @@ pub(crate) enum ChannelRefusal {
     /// The entry is not a shape the credential's type accepts; nothing went
     /// to the card.
     InvalidEntry,
-    /// The retry floor refused: two or one tries left, an unreadable counter
+    /// The retry floor refused: one try left, an unreadable counter
     /// or a deactivated credential. Nothing followed `MSE:Set AT`.
     BelowFloor,
     /// The card answered that the credential is blocked.
@@ -599,6 +599,7 @@ pub(crate) fn organization_credential_health<T: CardTransport>(
             pin_reference_scheme: PinReferenceScheme::Organizational,
             activation_scheme: None,
             activation_needs: None,
+            pin2_requires_change_before_signing: false,
         },
         lengths: Some(CardPinLengths::not_listed(
             PinReferenceScheme::Organizational,
@@ -1218,12 +1219,10 @@ mod tests {
     }
 
     #[test]
-    fn the_floor_refuses_at_two_and_one_tries_left_with_nothing_after_mse() {
-        for tries in [2, 1] {
-            let (outcome, card) = verify_with(Script::mse(&[retries(tries)]));
-            assert_eq!(outcome, Err(AuthenticationSignFailure::SafetyRefused));
-            assert_eq!(card.sent(INS_GENERAL_AUTHENTICATE), 0);
-        }
+    fn the_floor_refuses_at_one_try_left_with_nothing_after_mse() {
+        let (outcome, card) = verify_with(Script::mse(&[retries(1)]));
+        assert_eq!(outcome, Err(AuthenticationSignFailure::SafetyRefused));
+        assert_eq!(card.sent(INS_GENERAL_AUTHENTICATE), 0);
     }
 
     #[test]
@@ -1300,9 +1299,9 @@ mod tests {
     }
 
     #[test]
-    fn the_puk_floor_refuses_at_two_tries_left() {
+    fn the_puk_floor_refuses_at_one_try_left() {
         let (outcome, card) = organization_reset_pin(
-            scripted(Script::mse(&[retries(2)])),
+            scripted(Script::mse(&[retries(1)])),
             ManagedPin::Pin1,
             SYNTHETIC_PUK.to_vec(),
             SYNTHETIC_NEW_PIN1.to_vec(),
@@ -1502,7 +1501,7 @@ mod tests {
     #[test]
     fn a_change_below_the_floor_never_opens_the_channel() {
         let (outcome, card) = organization_change_pin1(
-            scripted(Script::mse(&[retries(2)])),
+            scripted(Script::mse(&[retries(1)])),
             SYNTHETIC_PIN1.to_vec(),
             SYNTHETIC_NEW_PIN1.to_vec(),
         );
@@ -1620,15 +1619,13 @@ mod tests {
 
     #[test]
     fn a_pin2_change_below_the_floor_never_opens_the_channel() {
-        for tries in [2, 1] {
-            let (outcome, card) = organization_change_pin2(
-                scripted(Script::mse(&[retries(tries)])),
-                SYNTHETIC_PIN2.to_vec(),
-                SYNTHETIC_NEW_PIN2.to_vec(),
-            );
-            assert_eq!(outcome, Err(CardManagementFailure::SafetyRefused));
-            assert_eq!(card.sent(INS_GENERAL_AUTHENTICATE), 0);
-        }
+        let (outcome, card) = organization_change_pin2(
+            scripted(Script::mse(&[retries(1)])),
+            SYNTHETIC_PIN2.to_vec(),
+            SYNTHETIC_NEW_PIN2.to_vec(),
+        );
+        assert_eq!(outcome, Err(CardManagementFailure::SafetyRefused));
+        assert_eq!(card.sent(INS_GENERAL_AUTHENTICATE), 0);
     }
 
     #[test]

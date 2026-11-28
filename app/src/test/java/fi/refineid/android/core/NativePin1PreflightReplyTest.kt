@@ -29,9 +29,21 @@ class NativePin1PreflightReplyTest {
                     permitted = true,
                 ),
                 Case(
-                    wire = success(PIN_REFERENCE_CITIZEN, PIN1_STATE_REMAINING, LOW_RETRY_COUNT, false),
+                    wire =
+                        success(
+                            PIN_REFERENCE_ESTONIAN,
+                            PIN1_STATE_REMAINING,
+                            LOW_SAFE_RETRY_COUNT,
+                            true,
+                        ),
+                    scheme = NativePinReferenceScheme.ESTONIAN,
+                    state = NativePin1State.Remaining(LOW_SAFE_RETRY_COUNT),
+                    permitted = true,
+                ),
+                Case(
+                    wire = success(PIN_REFERENCE_CITIZEN, PIN1_STATE_REMAINING, LAST_RETRY_COUNT, false),
                     scheme = NativePinReferenceScheme.CITIZEN,
-                    state = NativePin1State.Remaining(LOW_RETRY_COUNT),
+                    state = NativePin1State.Remaining(LAST_RETRY_COUNT),
                     permitted = false,
                 ),
                 Case(
@@ -164,6 +176,7 @@ class NativePin1PreflightReplyTest {
         const val PREFLIGHT_TRANSPORT_ERROR = 3
         const val PIN_REFERENCE_CITIZEN = 0
         const val PIN_REFERENCE_ORGANIZATIONAL = 1
+        const val PIN_REFERENCE_ESTONIAN = 2
         const val PIN1_STATE_VERIFIED = 0
         const val PIN1_STATE_REMAINING = 1
         const val PIN1_STATE_LOCKED = 2
@@ -175,7 +188,7 @@ class NativePin1PreflightReplyTest {
         const val UNKNOWN_VALUE = 0x7F
         const val EXHAUSTED_RETRY_COUNT = 0
         const val LAST_RETRY_COUNT = 1
-        const val LOW_RETRY_COUNT = 2
+        const val LOW_SAFE_RETRY_COUNT = 2
         const val TYPICAL_RETRY_COUNT = 3
         const val ABOVE_POLICY_RETRY_COUNT = 6
         const val FIRST_RETRY_COUNT_OUTSIDE_WIRE_NIBBLE = 16

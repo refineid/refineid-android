@@ -80,10 +80,10 @@ class NativeOrganizationOpenReplyTest {
     }
 
     @Test
-    fun pin1IsNotOfferedAtTheLastTwoTriesOrBlocked() {
+    fun pin1IsNotOfferedAtTheLastTryOrBlocked() {
         assertTrue(organizationPin1Refused(BLOCKED_TRIES))
         assertTrue(organizationPin1Refused(LAST_TRY))
-        assertTrue(organizationPin1Refused(TWO_TRIES))
+        assertFalse(organizationPin1Refused(TWO_TRIES))
         assertFalse(organizationPin1Refused(LOWEST_SERVED_TRIES))
         assertFalse(organizationPin1Refused(FINEID_PIN_TRY_LIMIT))
         assertFalse(organizationPin1Refused(null))

@@ -64,6 +64,7 @@ internal fun NavigationRow(
     label: String,
     tag: String,
     enabled: Boolean = true,
+    iconTint: Color? = null,
     onClick: () -> Unit,
 ) {
     val contentColor =
@@ -87,7 +88,7 @@ internal fun NavigationRow(
             contentDescription = null,
             tint =
                 if (enabled) {
-                    MaterialTheme.colorScheme.primary
+                    iconTint ?: MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },

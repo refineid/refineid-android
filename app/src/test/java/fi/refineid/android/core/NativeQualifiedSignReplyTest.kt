@@ -131,6 +131,8 @@ class NativeQualifiedSignReplyTest {
                     NativeQualifiedSignFailure.KEY_PROFILE_MISMATCH,
                 NativeQualifiedSignWire.SIGNING_REJECTED_TAG to
                     NativeQualifiedSignFailure.SIGNING_REJECTED,
+                NativeQualifiedSignWire.PIN2_CHANGE_REQUIRED_TAG to
+                    NativeQualifiedSignFailure.PIN2_CHANGE_REQUIRED,
             )
 
         for ((tag, expected) in cases) {

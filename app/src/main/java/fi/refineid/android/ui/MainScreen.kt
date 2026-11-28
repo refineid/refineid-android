@@ -88,6 +88,7 @@ import fi.refineid.android.core.AuthenticationPinCache
 import fi.refineid.android.core.AuthenticationPurpose
 import fi.refineid.android.core.CanSessionStore
 import fi.refineid.android.core.CanSubmission
+import fi.refineid.android.core.CredentialHealth
 import fi.refineid.android.core.NfcCardKind
 import fi.refineid.android.core.Pin1Submission
 import fi.refineid.android.core.QualifiedCardService
@@ -155,6 +156,9 @@ internal fun MainScreen(
     rappInbox: RappAuthorizationInbox? = null,
     remoteCardModel: fi.refineid.android.rapp.RemoteCardModel? = null,
     onPin1Changed: () -> Unit = {},
+    onPin2Changed: () -> Unit = {},
+    onPin2ChangeRequired: () -> Unit = {},
+    onHealthUpdated: (CredentialHealth) -> Unit = {},
     rappRole: RappDeviceRole = RappDeviceRole.CUSTODIAN,
 ) {
     val preparationState = authenticationPreparation?.state?.collectAsState()?.value
@@ -269,6 +273,16 @@ internal fun MainScreen(
     val signingAvailable =
         !isActivationRequired &&
             (usbCardReady || (nfcSigningAvailable && nfcSnapshot.holderName != null) || remoteSigningAvailable)
+    val localPin2RequiresChange =
+        !isActivationRequired &&
+            if (usbCardReady) {
+                snapshot.pin2RequiresChangeBeforeSigning
+            } else if (nfcSigningAvailable && nfcSnapshot.holderName != null) {
+                nfcSnapshot.pin2RequiresChangeBeforeSigning
+            } else {
+                false
+            }
+    val signingBlockedByInitialPin2 = signingAvailable && localPin2RequiresChange
 
     val permissionContext = LocalContext.current
     // Turning remote use on is the only moment the tablet asks for the
@@ -485,7 +499,9 @@ internal fun MainScreen(
     when (wantedDestination) {
         MainDestination.HOME -> {
             HomeScreen(
-                signingAvailable = signingAvailable,
+                signingAvailable = signingAvailable && !signingBlockedByInitialPin2,
+                signingBlockedByInitialPin2 = signingBlockedByInitialPin2,
+                pin2AttentionNeeded = localPin2RequiresChange,
                 cardAvailable = cardAvailable,
                 browserAvailable = browserAvailable,
                 holderName = effectiveHolderName,
@@ -580,7 +596,7 @@ internal fun MainScreen(
                 onBack = { destination = MainDestination.HOME },
             ) {
                 DocumentSigningHarness(
-                    signingAvailable = signingAvailable,
+                    signingAvailable = signingAvailable && !signingBlockedByInitialPin2,
                     cardService =
                         when (effectiveTransport) {
                             SigningTransport.USB -> qualifiedCardService
@@ -599,6 +615,7 @@ internal fun MainScreen(
                         },
                     timestampAuthorityRepository = timestampAuthorityRepository,
                     onComplete = { destination = MainDestination.HOME },
+                    onPin2ChangeRequired = onPin2ChangeRequired,
                 )
             }
         }
@@ -696,6 +713,8 @@ internal fun MainScreen(
                     activationRequired = isActivationRequired,
                     pinCache = pinCache,
                     onPin1Changed = onPin1Changed,
+                    onPin2Changed = onPin2Changed,
+                    onHealthUpdated = onHealthUpdated,
                     onActivationSucceeded = {
                         destination = MainDestination.HOME
                     },
@@ -753,6 +772,8 @@ internal fun MainScreen(
 @Composable
 private fun HomeScreen(
     signingAvailable: Boolean,
+    signingBlockedByInitialPin2: Boolean = false,
+    pin2AttentionNeeded: Boolean = false,
     cardAvailable: Boolean,
     browserAvailable: Boolean = false,
     onPrepareAuthentication: ((() -> Unit, () -> Unit) -> Unit)? = null,
@@ -816,7 +837,33 @@ private fun HomeScreen(
                         tag = UiAutomationIds.VERIFY_ROW,
                         onClick = onOpenVerify,
                     )
-                    if (signingAvailable) {
+                    if (signingBlockedByInitialPin2) {
+                        HorizontalDivider(modifier = Modifier.padding(start = GROUP_DIVIDER_INSET))
+                        val warning = warningContainerColors()
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenCardManagement)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    .testTag(UiAutomationIds.PIN2_CHANGE_REQUIRED_NOTICE),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Warning,
+                                contentDescription = null,
+                                tint = warning.content,
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.pin2_change_required_before_signing),
+                                color = warning.content,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else if (signingAvailable) {
                         HorizontalDivider(modifier = Modifier.padding(start = GROUP_DIVIDER_INSET))
                         NavigationRow(
                             icon = Icons.Outlined.Create,
@@ -871,10 +918,17 @@ private fun HomeScreen(
                             }
                         }
                         if (cardAvailable) {
+                            val pinsTint =
+                                if (pin2AttentionNeeded) {
+                                    warningContainerColors().content
+                                } else {
+                                    null
+                                }
                             NavigationRow(
                                 icon = Icons.Outlined.Lock,
                                 label = stringResource(R.string.card_pins),
                                 tag = "manageCard",
+                                iconTint = pinsTint,
                                 onClick = onOpenCardManagement,
                             )
                             HorizontalDivider(modifier = Modifier.padding(start = GROUP_DIVIDER_INSET))

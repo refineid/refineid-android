@@ -31,6 +31,7 @@ internal object NativeQualifiedSignWire {
     const val CERTIFICATE_MISMATCH_TAG = 11
     const val KEY_PROFILE_MISMATCH_TAG = 12
     const val SIGNING_REJECTED_TAG = 13
+    const val PIN2_CHANGE_REQUIRED_TAG = 14
 
     const val TAG_OFFSET = 0
     const val ALGORITHM_OFFSET = 1
@@ -216,6 +217,7 @@ internal enum class NativeQualifiedSignFailure {
     CERTIFICATE_MISMATCH,
     KEY_PROFILE_MISMATCH,
     SIGNING_REJECTED,
+    PIN2_CHANGE_REQUIRED,
     BRIDGE_ERROR,
 }
 
@@ -246,6 +248,7 @@ internal enum class QualifiedSignFailure {
     CERTIFICATE_MISMATCH,
     KEY_PROFILE_MISMATCH,
     SIGNING_REJECTED,
+    PIN2_CHANGE_REQUIRED,
     LOCAL_VERIFICATION_FAILED,
     BRIDGE_ERROR,
 }
@@ -322,6 +325,10 @@ internal object NativeQualifiedSignReply {
 
                 NativeQualifiedSignWire.SIGNING_REJECTED_TAG -> {
                     decodeFailure(reply, NativeQualifiedSignFailure.SIGNING_REJECTED)
+                }
+
+                NativeQualifiedSignWire.PIN2_CHANGE_REQUIRED_TAG -> {
+                    decodeFailure(reply, NativeQualifiedSignFailure.PIN2_CHANGE_REQUIRED)
                 }
 
                 NativeQualifiedSignWire.BRIDGE_ERROR_TAG -> {

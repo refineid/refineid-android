@@ -61,11 +61,13 @@ import fi.refineid.android.core.CardManagementScheme
 import fi.refineid.android.core.CardManagementService
 import fi.refineid.android.core.CardPinLengths
 import fi.refineid.android.core.CredentialHealth
+import fi.refineid.android.core.FINEID_PIN_TRY_LIMIT
 import fi.refineid.android.core.ManageOutcome
 import fi.refineid.android.core.NativePin1State
 import fi.refineid.android.core.NativePin2State
 import fi.refineid.android.core.NfcCardKind
 import fi.refineid.android.core.Pin1Submission
+import fi.refineid.android.core.pinTryLimit
 import fi.refineid.android.nfc.NfcCardWait
 import fi.refineid.android.nfc.NfcReaderSnapshot
 import fi.refineid.android.nfc.NfcReaderStatus
@@ -94,6 +96,8 @@ internal fun CardManagementScreen(
     isCardReady: Boolean = false,
     pinCache: fi.refineid.android.core.AuthenticationPinCache? = null,
     onPin1Changed: (() -> Unit)? = null,
+    onPin2Changed: (() -> Unit)? = null,
+    onHealthUpdated: ((CredentialHealth) -> Unit)? = null,
     activationRequired: Boolean = false,
     onActivationSucceeded: (() -> Unit)? = null,
     reading: CardHealthReading = remember { CardHealthReading() },
@@ -143,6 +147,7 @@ internal fun CardManagementScreen(
         reading.probe(cardManagementService) { result ->
             when (result) {
                 is CardManagementResult.Success -> {
+                    onHealthUpdated?.invoke(result.value)
                     selectedTask = taskAfterAnswer(result.value, selectedTask)
                 }
 
@@ -205,26 +210,27 @@ internal fun CardManagementScreen(
     val newPin2Valid = pin2Bounds.contains(newPin2.length) && newPin2.all { it in '0'..'9' }
     val newPin2ConfirmValid = newPin2Valid && newPin2 == newPin2Confirm
 
-    val pin1Attempts = health?.pin1State?.let { getAttempts(it) }
-    val pin2Attempts = health?.pin2State?.let { getAttempts(it) }
-    val pukAttempts = health?.pukState?.let { getAttempts(it) }
+    val retryLimit = health?.scheme?.pinTryLimit() ?: FINEID_PIN_TRY_LIMIT
+    val pin1Attempts = health?.pin1State?.let { getAttempts(it, retryLimit) }
+    val pin2Attempts = health?.pin2State?.let { getAttempts(it, retryLimit) }
+    val pukAttempts = health?.pukState?.let { getAttempts(it, retryLimit) }
 
     val pukLocked = isLocked(health?.pukState)
     val pukLow = isLowAttempts(pukAttempts)
-    val pukWarning = isWarningAttempts(pukAttempts)
+    val pukWarning = isWarningAttempts(pukAttempts, retryLimit)
 
     val pin1Locked = isLocked(health?.pin1State)
     val pin1Low = isLowAttempts(pin1Attempts)
-    val pin1Warning = isWarningAttempts(pin1Attempts)
+    val pin1Warning = isWarningAttempts(pin1Attempts, retryLimit)
 
     val pin2Locked = isLocked(health?.pin2State)
     val pin2Low = isLowAttempts(pin2Attempts)
-    val pin2Warning = isWarningAttempts(pin2Attempts)
+    val pin2Warning = isWarningAttempts(pin2Attempts, retryLimit)
 
     // A PUK the card reports blocked is not refused here: the card
     // answers for itself and spends nothing, and whether the holder's
     // code is a PUK or an activation PIN is never known, so the
-    // recovery stays open. Only the last two PUK tries are refused.
+    // recovery stays open. Only the last PUK try is refused.
     val isRefusedByPolicy =
         when (selectedTask) {
             ManagementTask.CHANGE_PIN1 -> pin1Locked || pin1Low
@@ -257,7 +263,7 @@ internal fun CardManagementScreen(
                     R.string.spent_attempts_notice,
                     stringResource(R.string.pin1),
                     pin1Attempts ?: 0,
-                    5,
+                    retryLimit,
                 ) to BannerTone.WARNING
             }
 
@@ -269,12 +275,16 @@ internal fun CardManagementScreen(
                 stringResource(R.string.refuse_low_attempts_pin) to BannerTone.CRITICAL
             }
 
+            selectedTask == ManagementTask.CHANGE_PIN2 && health?.pin2RequiresChangeBeforeSigning == true -> {
+                stringResource(R.string.pin2_change_required_before_signing) to BannerTone.WARNING
+            }
+
             selectedTask == ManagementTask.CHANGE_PIN2 && pin2Warning -> {
                 stringResource(
                     R.string.spent_attempts_notice,
                     stringResource(R.string.pin2),
                     pin2Attempts ?: 0,
-                    5,
+                    retryLimit,
                 ) to BannerTone.WARNING
             }
 
@@ -283,7 +293,8 @@ internal fun CardManagementScreen(
             }
 
             (selectedTask == ManagementTask.RESET_PIN1 || selectedTask == ManagementTask.RESET_PIN2) && pukWarning -> {
-                stringResource(R.string.spent_attempts_notice, "PUK", pukAttempts ?: 0, 5) to BannerTone.WARNING
+                stringResource(R.string.spent_attempts_notice, "PUK", pukAttempts ?: 0, retryLimit) to
+                    BannerTone.WARNING
             }
 
             selectedTask == ManagementTask.RESET_PIN1 && pin1Locked -> {
@@ -356,6 +367,8 @@ internal fun CardManagementScreen(
                                 if (isPin1) {
                                     pinCache?.clear()
                                     onPin1Changed?.invoke()
+                                } else {
+                                    onPin2Changed?.invoke()
                                 }
                             } else {
                                 outcomeNotice = OutcomeNotice(changeRefusalNotice(result.value, composedTask))
@@ -406,6 +419,8 @@ internal fun CardManagementScreen(
                                 if (isPin1) {
                                     pinCache?.clear()
                                     onPin1Changed?.invoke()
+                                } else {
+                                    onPin2Changed?.invoke()
                                 }
                             } else {
                                 outcomeNotice =
@@ -670,8 +685,8 @@ internal fun CardManagementScreen(
                     val attempts = if (isPin1) pin1Attempts else pin2Attempts
                     val title = stringResource(R.string.confirm_change_title, pinName)
                     val msg =
-                        if (attempts != null && (attempts == 3 || attempts == 4)) {
-                            stringResource(R.string.confirm_pin_change_warning, pinName, attempts)
+                        if (isWarningAttempts(attempts, retryLimit)) {
+                            stringResource(R.string.confirm_pin_change_warning, pinName, attempts ?: 0)
                         } else {
                             null
                         }
@@ -684,8 +699,8 @@ internal fun CardManagementScreen(
                     val attempts = pukAttempts
                     val title = stringResource(R.string.confirm_reset_title, pinName)
                     val msg =
-                        if (attempts != null && (attempts == 3 || attempts == 4)) {
-                            stringResource(R.string.confirm_pin_reset_warning, "PUK", attempts)
+                        if (isWarningAttempts(attempts, retryLimit)) {
+                            stringResource(R.string.confirm_pin_reset_warning, "PUK", attempts ?: 0)
                         } else {
                             null
                         }
@@ -742,12 +757,15 @@ private enum class BannerTone {
     CRITICAL,
 }
 
-private fun getAttempts(state: Any): Int? =
+private fun getAttempts(
+    state: Any,
+    retryLimit: Int = FINEID_PIN_TRY_LIMIT,
+): Int? =
     when (state) {
         is NativePin1State.Remaining -> state.attempts
         is NativePin2State.Remaining -> state.attempts
         is NativePin1State.Locked, is NativePin2State.Locked -> 0
-        is NativePin1State.Verified, is NativePin2State.Verified -> 5
+        is NativePin1State.Verified, is NativePin2State.Verified -> retryLimit
         else -> null
     }
 
@@ -758,9 +776,12 @@ private fun pukFailureNotice(kind: CardManagementFailure): Int =
         R.string.error
     }
 
-private fun isLowAttempts(attempts: Int?): Boolean = attempts != null && (attempts == 1 || attempts == 2)
+private fun isLowAttempts(attempts: Int?): Boolean = attempts != null && attempts == 1
 
-private fun isWarningAttempts(attempts: Int?): Boolean = attempts != null && (attempts == 3 || attempts == 4)
+private fun isWarningAttempts(
+    attempts: Int?,
+    retryLimit: Int = FINEID_PIN_TRY_LIMIT,
+): Boolean = attempts != null && attempts in 2 until retryLimit
 
 private fun isLocked(state: Any?): Boolean =
     state is NativePin1State.Locked || state is NativePin2State.Locked || (state?.let { getAttempts(it) } == 0)

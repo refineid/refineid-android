@@ -106,6 +106,28 @@ class MainActivity : ComponentActivity() {
                         onSignEndTap = nfcReaderController.tapToSign::end,
                         pinCache = (application as RefineIdApplication).authenticationPinCache,
                         onPin1Changed = nfcReaderController::forgetPin1,
+                        onPin2Changed = {
+                            readerController.setPin2RequiresChangeBeforeSigning(false)
+                            nfcReaderController.setPin2RequiresChangeBeforeSigning(false)
+                        },
+                        onPin2ChangeRequired = {
+                            if (readerController.isCardReady) {
+                                readerController.setPin2RequiresChangeBeforeSigning(true)
+                            } else {
+                                nfcReaderController.setPin2RequiresChangeBeforeSigning(true)
+                            }
+                        },
+                        onHealthUpdated = { health ->
+                            if (readerController.isCardReady) {
+                                readerController.setPin2RequiresChangeBeforeSigning(
+                                    health.pin2RequiresChangeBeforeSigning,
+                                )
+                            } else {
+                                nfcReaderController.setPin2RequiresChangeBeforeSigning(
+                                    health.pin2RequiresChangeBeforeSigning,
+                                )
+                            }
+                        },
                         rappPairingModel = model,
                         rappInbox = rappInbox,
                         remoteCardModel = (application as RefineIdApplication).remoteCardModel,

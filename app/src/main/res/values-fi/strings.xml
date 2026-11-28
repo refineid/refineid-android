@@ -85,9 +85,10 @@
     <string name="confirm_pin_reset_warning" tools:ignore="PluralsCandidate">Väärä %1$s kuluttaa yhden yrityksen. Yrityksiä on jäljellä %2$d.</string>
     <string name="proceed">Jatka</string>
     <string name="spent_attempts_notice">%1$s: %2$d/%3$d yritystä jäljellä.</string>
-    <string name="refuse_low_attempts_pin">RefineID ei käytä tunnuslukua, jossa on kaksi yritystä tai vähemmän jäljellä. Uuden tunnusluvun voi asettaa täällä PUK-koodilla.</string>
-    <string name="refuse_low_attempts_puk">RefineID ei käytä kumpaakaan kahdesta viimeisestä PUK-yrityksestä.</string>
-    <string name="rapp_retry_floor">RefineID ei käytä PIN-koodia, jossa on kaksi yritystä tai vähemmän jäljellä. PUK-koodilla voi asettaa uuden PIN-koodin.</string>
+    <string name="refuse_low_attempts_pin">RefineID ei käytä tunnuslukua viimeisellä yrityksellä. Uuden tunnusluvun voi asettaa täällä PUK-koodilla.</string>
+    <string name="refuse_low_attempts_puk">RefineID ei käytä viimeistä PUK-yritystä.</string>
+    <string name="rapp_retry_floor">RefineID ei käytä PIN-koodia viimeisellä yrityksellä. PUK-koodilla voi asettaa uuden PIN-koodin.</string>
+    <string name="pin2_change_required_before_signing">Vaihda PIN&#160;2, niin voit allekirjoittaa asiakirjoja.</string>
     <string name="pin1_blocked">Perustunnusluku&#160;1 lukittu\nPalauta perustunnusluku&#160;1 PUK-koodilla.</string>
     <string name="pin2_blocked">Allekirjoitustunnusluku&#160;2 lukittu\nPalauta allekirjoitustunnusluku&#160;2 PUK-koodilla.</string>
     <string name="puk_reported_blocked">Kortti ilmoittaa PUK-koodin lukituksi

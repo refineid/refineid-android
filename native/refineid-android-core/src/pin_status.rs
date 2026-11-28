@@ -21,7 +21,8 @@
 
 use refineid_apdu::{CardTransport, TransportOutcome};
 use refineid_auth::{
-    AuthError, FlooredCredential, PinOps, PinReferenceScheme, PinSlot, PinStatus, check_retry_floor,
+    AuthError, FlooredCredential, PinOps, PinReferenceScheme, PinSlot, PinStatus,
+    check_retry_floor_with_scheme,
 };
 
 /// Counter-safe PIN state, with unrecognised status words erased at this
@@ -84,7 +85,7 @@ pub(crate) fn pin_preflight_of(
     PinPreflight {
         scheme,
         state,
-        retry_floor_permits: check_retry_floor(credential, status).is_ok(),
+        retry_floor_permits: check_retry_floor_with_scheme(credential, status, scheme).is_ok(),
     }
 }
 
@@ -125,6 +126,7 @@ pub(crate) fn map_auth_error<E>(error: AuthError<E>) -> PinPreflightFailure {
         | AuthError::Command(_)
         | AuthError::RetryFloor(_)
         | AuthError::PinLength(_)
+        | AuthError::Pin2ChangeRequired
         | AuthError::UnsupportedSlot { .. } => PinPreflightFailure::Bridge,
     }
 }
@@ -157,19 +159,20 @@ mod tests {
     const CITIZEN_PIN2_COMMAND_INDEX: usize = 1;
     const ORGANIZATIONAL_PIN2_COMMAND_INDEX: usize = 2;
     const FALLBACK_PIN2_COMMAND_INDEX: usize = 3;
-    const SAFE_RETRIES: u8 = 3;
+    const SAFE_RETRIES: u8 = 2;
+    const THREE_RETRIES: u8 = 3;
     const PRISTINE_RETRIES: u8 = 5;
     const ONE_SPENT_RETRIES: u8 = 4;
-    const BELOW_FLOOR_RETRIES: u8 = 2;
     const LAST_RETRY: u8 = 1;
     const NO_RETRIES: u8 = 0;
-    const SERVED_RETRIES: [u8; 4] = [
+    const SERVED_RETRIES: [u8; 5] = [
         PRISTINE_RETRIES,
         ONE_SPENT_RETRIES,
+        THREE_RETRIES,
         SAFE_RETRIES,
         NO_RETRIES,
     ];
-    const REFUSED_RETRIES: [u8; 2] = [BELOW_FLOOR_RETRIES, LAST_RETRY];
+    const REFUSED_RETRIES: [u8; 1] = [LAST_RETRY];
 
     struct ScriptedTransport {
         responses: VecDeque<TransportOutcome>,
@@ -332,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn retry_floor_serves_five_four_three_zero_blocked_and_verified_for_both_slots() {
+    fn retry_floor_serves_five_four_three_two_zero_blocked_and_verified_for_both_slots() {
         let served = SERVED_RETRIES
             .into_iter()
             .map(|count| (remaining(count), PinState::Remaining(count)))
@@ -359,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn retry_floor_refuses_two_one_and_unreadable_for_both_slots() {
+    fn retry_floor_refuses_one_and_unreadable_for_both_slots() {
         let refused = REFUSED_RETRIES
             .into_iter()
             .map(|count| (remaining(count), PinState::Remaining(count)))

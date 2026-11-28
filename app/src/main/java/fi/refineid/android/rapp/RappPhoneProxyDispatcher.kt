@@ -1479,6 +1479,10 @@ internal class RappPhoneProxyDispatcher(
                 scope.launch(Dispatchers.Main) { inbox.tell(R.string.pin2_blocked) }
             }
 
+            RappCardFailure.PIN2_CHANGE_REQUIRED -> {
+                scope.launch(Dispatchers.Main) { inbox.tell(R.string.pin2_change_required_before_signing) }
+            }
+
             RappCardFailure.USER_CANCELLED,
             RappCardFailure.CARD_ERROR,
             RappCardFailure.UNSUPPORTED,
@@ -1493,6 +1497,7 @@ internal class RappPhoneProxyDispatcher(
                 RappCardFailure.RETRY_FLOOR,
                 RappCardFailure.PIN1_BLOCKED,
                 RappCardFailure.PIN2_BLOCKED,
+                RappCardFailure.PIN2_CHANGE_REQUIRED,
                 -> it.retryFloor(wire)
 
                 RappCardFailure.CARD_ERROR -> it.cardError(wire)

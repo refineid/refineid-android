@@ -1,8 +1,8 @@
 //! Typed public-certificate reads and public-key classification.
 
-use refineid_apdu::{CardTransport, TransportOutcome};
+use refineid_apdu::{Aid, CardTransport, StatusWord, TransportOutcome};
 use refineid_ber::{BerTlv, Sequence};
-use refineid_pkcs15::{CertSlot, Pkcs15Error, Pkcs15Ops};
+use refineid_pkcs15::{CertSlot, PKCS15_AID, Pkcs15Error, Pkcs15Ops, QualifiedKeyReference};
 use refineid_x509::{EcCurve, PublicKey, UnvalidatedCertificate};
 
 const RSA_2048_BITS: usize = 2_048;
@@ -198,18 +198,139 @@ pub(crate) enum CertificateReadFailure {
     OrganizationCard,
 }
 
-/// Read EF.4331 and reconstruct its public key before returning its DER.
+/// Qualified certificate read together with any ISO/IEC 7816-15 discovered
+/// signing profile metadata (used on Estonian eID cards).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DiscoveredQualifiedCert {
+    pub(crate) certificate: CardCertificate,
+    pub(crate) key_reference: Option<QualifiedKeyReference>,
+    pub(crate) application_aid: Option<Aid>,
+}
+
+const fn is_slot_absent<E>(error: &Pkcs15Error<E>) -> bool {
+    matches!(
+        error,
+        Pkcs15Error::Status(StatusWord::FileNotFound | StatusWord::ReferenceDataNotFound)
+    )
+}
+
+fn validate_certificate(
+    certificate: UnvalidatedCertificate,
+) -> Result<CardCertificate, CertificateReadFailure> {
+    let der_bytes = certificate.as_bytes().to_vec();
+    let public_key = PublicKey::from_certificate(certificate)
+        .map_err(|_| CertificateReadFailure::InvalidCertificate)?;
+    let profile = classify_public_key(&public_key)?;
+    let der = CertificateDer::from_validated(der_bytes);
+    Ok(CardCertificate::new(profile, der))
+}
+
+/// Read the authentication certificate (`EF.4331` on FINEID, falling back to
+/// ISO/IEC 7816-15 discovery under `PKCS15_AID` for EstEID 2025 without
+/// selecting MF so PACE channels stay intact) and reconstruct its public key.
 pub(crate) fn read_authentication_certificate<T: CardTransport>(
     transport: &mut T,
 ) -> Result<CardCertificate, CertificateReadFailure> {
-    read_card_certificate(transport, CertSlot::Authentication)
+    read_authentication_certificate_with_discovery(transport, false)
 }
 
-/// Read EF.4332 and reconstruct its public key before returning its DER.
+/// Read the authentication certificate on a plain contact transport, allowing
+/// `EF.DIR` fallback when `EF.ODF` is not under the standard `PKCS15_AID`.
+pub(crate) fn read_authentication_certificate_contact<T: CardTransport>(
+    transport: &mut T,
+) -> Result<CardCertificate, CertificateReadFailure> {
+    read_authentication_certificate_with_discovery(transport, true)
+}
+
+fn read_authentication_certificate_with_discovery<T: CardTransport>(
+    transport: &mut T,
+    allow_ef_dir_fallback: bool,
+) -> Result<CardCertificate, CertificateReadFailure> {
+    match transport.read_certificate(CertSlot::Authentication) {
+        Ok(certificate) => validate_certificate(certificate),
+        Err(error) if is_slot_absent(&error) => {
+            let standard_aid =
+                Aid::from_slice(PKCS15_AID).map_err(|_| CertificateReadFailure::Bridge)?;
+            let profile = match transport.discover_authentication_profile(&standard_aid) {
+                Ok(profile) => profile,
+                Err(discover_err) if allow_ef_dir_fallback && is_slot_absent(&discover_err) => {
+                    transport
+                        .discover_estonian_authentication_profile()
+                        .map_err(map_pkcs15_error)?
+                }
+                Err(discover_err) => return Err(map_pkcs15_error(discover_err)),
+            };
+            let certificate = transport
+                .read_certificate_at(profile.auth_cert_path())
+                .map_err(map_pkcs15_error)?;
+            transport
+                .select_pkcs15_application()
+                .map_err(map_pkcs15_error)?;
+            validate_certificate(UnvalidatedCertificate::new(certificate.as_bytes().to_vec()))
+        }
+        Err(error) => Err(map_pkcs15_error(error)),
+    }
+}
+
+/// Read the qualified certificate (`EF.4332` on FINEID, falling back to
+/// ISO/IEC 7816-15 discovery under `PKCS15_AID` for EstEID 2025) and
+/// reconstruct its public key before returning its DER.
 pub(crate) fn read_qualified_certificate<T: CardTransport>(
     transport: &mut T,
 ) -> Result<CardCertificate, CertificateReadFailure> {
-    read_card_certificate(transport, CertSlot::Signature)
+    read_qualified_certificate_with_discovery(transport, false).map(|found| found.certificate)
+}
+
+/// Read the qualified certificate on a plain contact transport, allowing
+/// `EF.DIR` fallback when `EF.ODF` is not under the standard `PKCS15_AID`.
+pub(crate) fn read_qualified_certificate_contact<T: CardTransport>(
+    transport: &mut T,
+) -> Result<CardCertificate, CertificateReadFailure> {
+    read_qualified_certificate_with_discovery(transport, true).map(|found| found.certificate)
+}
+
+/// Read the qualified certificate together with any ISO/IEC 7816-15 discovered
+/// signing key reference and application AID.
+pub(crate) fn read_qualified_certificate_with_discovery<T: CardTransport>(
+    transport: &mut T,
+    allow_ef_dir_fallback: bool,
+) -> Result<DiscoveredQualifiedCert, CertificateReadFailure> {
+    match transport.read_certificate(CertSlot::Signature) {
+        Ok(certificate) => Ok(DiscoveredQualifiedCert {
+            certificate: validate_certificate(certificate)?,
+            key_reference: None,
+            application_aid: None,
+        }),
+        Err(error) if is_slot_absent(&error) => {
+            let standard_aid =
+                Aid::from_slice(PKCS15_AID).map_err(|_| CertificateReadFailure::Bridge)?;
+            let profile = match transport.discover_qualified_signature_profile(&standard_aid) {
+                Ok(profile) => profile,
+                Err(discover_err) if allow_ef_dir_fallback && is_slot_absent(&discover_err) => {
+                    transport
+                        .discover_estonian_qualified_signature_profile()
+                        .map_err(map_pkcs15_error)?
+                }
+                Err(discover_err) => return Err(map_pkcs15_error(discover_err)),
+            };
+            let certificate = transport
+                .read_certificate_at(profile.sign_cert_path())
+                .map_err(map_pkcs15_error)?;
+            transport
+                .select_pkcs15_application()
+                .map_err(map_pkcs15_error)?;
+            let application_aid = (profile.application_aid().as_bytes() != PKCS15_AID)
+                .then(|| profile.application_aid().clone());
+            Ok(DiscoveredQualifiedCert {
+                certificate: validate_certificate(UnvalidatedCertificate::new(
+                    certificate.as_bytes().to_vec(),
+                ))?,
+                key_reference: Some(profile.sign_key_reference()),
+                application_aid,
+            })
+        }
+        Err(error) => Err(map_pkcs15_error(error)),
+    }
 }
 
 /// The qualified certificate of an organization card, from either of the
@@ -226,12 +347,7 @@ fn read_card_certificate<T: CardTransport>(
     slot: CertSlot,
 ) -> Result<CardCertificate, CertificateReadFailure> {
     let certificate = transport.read_certificate(slot).map_err(map_pkcs15_error)?;
-    let der_bytes = certificate.as_bytes().to_vec();
-    let public_key = PublicKey::from_certificate(certificate)
-        .map_err(|_| CertificateReadFailure::InvalidCertificate)?;
-    let profile = classify_public_key(&public_key)?;
-    let der = CertificateDer::from_validated(der_bytes);
-    Ok(CardCertificate::new(profile, der))
+    validate_certificate(certificate)
 }
 
 fn classify_public_key(public_key: &PublicKey) -> Result<CardKeyProfile, CertificateReadFailure> {

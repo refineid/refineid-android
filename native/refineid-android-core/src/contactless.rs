@@ -24,8 +24,9 @@ use crate::authentication_signer::{
     AuthenticationSigningInput, authenticate_and_sign, verify_authentication_pin,
 };
 use crate::card_certificate::{
-    CardCertificate, CertificateReadFailure, IntermediateCaCertificate, RootCaCertificate,
-    map_pkcs15_error, read_authentication_certificate, read_qualified_certificate,
+    CardCertificate, CertificateReadFailure, DiscoveredQualifiedCert, IntermediateCaCertificate,
+    RootCaCertificate, map_pkcs15_error, read_authentication_certificate,
+    read_qualified_certificate, read_qualified_certificate_with_discovery,
 };
 use crate::card_management::{
     CardManagementFailure, CredentialHealthAnswer, PinLengthsRead, PinManageOp, activate_card,
@@ -420,6 +421,12 @@ impl<T: CardTransport> QualifiedCertificateSource for SmTransport<T, OpenedByCan
         &mut self,
     ) -> Result<CardCertificate, CertificateReadFailure> {
         read_qualified_certificate(self)
+    }
+
+    fn read_qualified_certificate_for_signing_with_discovery(
+        &mut self,
+    ) -> Result<DiscoveredQualifiedCert, CertificateReadFailure> {
+        read_qualified_certificate_with_discovery(self, false)
     }
 }
 

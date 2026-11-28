@@ -143,6 +143,7 @@ private fun numberingLabel(health: CredentialHealth?): String =
         null -> NOT_PROBED
         NativePinReferenceScheme.CITIZEN -> "citizen (FINEID S1)"
         NativePinReferenceScheme.ORGANIZATIONAL -> "organization (FINEID S4-2 section 4.2)"
+        NativePinReferenceScheme.ESTONIAN -> "Estonian eID (EstEID 2025)"
     }
 
 private fun activationSchemeLabel(health: CredentialHealth?): String =

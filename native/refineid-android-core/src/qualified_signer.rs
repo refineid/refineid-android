@@ -21,20 +21,23 @@
 //! DF.ESIGN current before it sends PIN2 through the non-replayable credential
 //! path; the key it returns signs once with one MSE/PSO chain.
 //!
-//! The retry rule is core's, for every credential: refused at two or one tries
+//! The retry rule is core's, for every credential: refused at one try
 //! left or an unreadable counter, sent otherwise. At no tries left or blocked
 //! the VERIFY goes out and the card's own answer reaches the holder. The
 //! preflight refuses before the certificate read; the unlock then reads the
 //! counter in the directory PIN2 lives in and floors on that reading itself.
 
 use refineid_apdu::{CardTransport, TransportOutcome};
-use refineid_auth::{AuthError, Pin2, PinSlot, UnvalidatedSecret, VerifyOutcome};
+use refineid_auth::{
+    AuthError, Pin2, PinReferenceScheme, PinSlot, UnvalidatedSecret, VerifyOutcome,
+};
 use refineid_digest::Sha384;
-use refineid_pkcs15::Pkcs15Error;
+use refineid_pkcs15::{Pkcs15Error, Pkcs15Ops};
 use refineid_sign::{QualifiedUnlockError, SignError, SignOps, SignScheme, SigningKey};
 
 use crate::card_certificate::{
-    CardCertificate, CardKeyProfile, CertificateReadFailure, read_qualified_certificate,
+    CardCertificate, CardKeyProfile, CertificateReadFailure, DiscoveredQualifiedCert,
+    read_qualified_certificate_contact, read_qualified_certificate_with_discovery,
 };
 use crate::card_transport::{AndroidCardTransport, SingleBlockExchange};
 use crate::pin_status::{PinPreflightFailure, map_auth_error, probe_pin_preflight};
@@ -99,8 +102,11 @@ impl Drop for QualifiedSignature {
 pub(crate) enum QualifiedSignFailure {
     /// The submitted PIN2 did not satisfy its local digit predicate.
     InvalidPin,
-    /// The retry floor refused: two or one tries left, or an unreadable counter.
+    /// The retry floor refused: one try left, or an unreadable counter.
     SafetyRefused,
+    /// EstEID 2025 Signature PIN 2 is still at its initial factory value and
+    /// must be changed before document signing is permitted.
+    Pin2ChangeRequired,
     /// The card answered that PIN2 is blocked, invalidated, or became exhausted on this attempt.
     PinLocked,
     /// The card rejected the submitted PIN2 without exhausting it.
@@ -133,6 +139,17 @@ pub(crate) trait QualifiedCertificateSource: CardTransport {
     fn read_qualified_certificate_for_signing(
         &mut self,
     ) -> Result<CardCertificate, CertificateReadFailure>;
+
+    fn read_qualified_certificate_for_signing_with_discovery(
+        &mut self,
+    ) -> Result<DiscoveredQualifiedCert, CertificateReadFailure> {
+        self.read_qualified_certificate_for_signing()
+            .map(|certificate| DiscoveredQualifiedCert {
+                certificate,
+                key_reference: None,
+                application_aid: None,
+            })
+    }
 }
 
 impl<Exchange> QualifiedCertificateSource for AndroidCardTransport<Exchange>
@@ -142,7 +159,13 @@ where
     fn read_qualified_certificate_for_signing(
         &mut self,
     ) -> Result<CardCertificate, CertificateReadFailure> {
-        read_qualified_certificate(self)
+        read_qualified_certificate_contact(self)
+    }
+
+    fn read_qualified_certificate_for_signing_with_discovery(
+        &mut self,
+    ) -> Result<DiscoveredQualifiedCert, CertificateReadFailure> {
+        read_qualified_certificate_with_discovery(self, true)
     }
 }
 
@@ -165,19 +188,36 @@ where
         return Err(QualifiedSignFailure::SafetyRefused);
     }
 
-    let certificate = transport
-        .read_qualified_certificate_for_signing()
+    let discovered = transport
+        .read_qualified_certificate_for_signing_with_discovery()
         .map_err(map_certificate_failure)?;
-    if certificate.der().as_bytes() != expected_certificate {
+    if discovered.certificate.der().as_bytes() != expected_certificate {
         return Err(QualifiedSignFailure::CertificateMismatch);
     }
-    if !algorithm.accepts_profile(certificate.profile()) {
+    if !algorithm.accepts_profile(discovered.certificate.profile()) {
         return Err(QualifiedSignFailure::KeyProfileMismatch);
     }
 
-    let key = transport
-        .unlock_qualified_key(SignScheme::from(preflight.scheme), pin)
-        .map_err(map_unlock_error)?;
+    let scheme = SignScheme::from(preflight.scheme);
+    let key = if preflight.scheme == PinReferenceScheme::Estonian {
+        if let Some(aid) = discovered.application_aid.as_ref() {
+            transport
+                .select_application(aid)
+                .map_err(map_directory_error)?;
+        }
+        match discovered.key_reference {
+            Some(key_reference) => transport
+                .unlock_qualified_key_with_reference(scheme, key_reference, pin)
+                .map_err(map_unlock_error)?,
+            None => transport
+                .unlock_qualified_key(scheme, pin)
+                .map_err(map_unlock_error)?,
+        }
+    } else {
+        transport
+            .unlock_qualified_key(scheme, pin)
+            .map_err(map_unlock_error)?
+    };
     sign_with_qualified_key(key, algorithm, digest)
 }
 
@@ -238,6 +278,10 @@ fn map_unlock_error<E>(error: QualifiedUnlockError<E>) -> QualifiedSignFailure {
         QualifiedUnlockError::PinRefused(VerifyOutcome::Ok) => QualifiedSignFailure::Bridge,
         QualifiedUnlockError::Verify(AuthError::RetryFloor(_)) => {
             QualifiedSignFailure::SafetyRefused
+        }
+        QualifiedUnlockError::Pin2ChangeRequired
+        | QualifiedUnlockError::Verify(AuthError::Pin2ChangeRequired) => {
+            QualifiedSignFailure::Pin2ChangeRequired
         }
         QualifiedUnlockError::Verify(error) => map_preflight_failure(map_auth_error(error)),
         QualifiedUnlockError::Directory(error) => map_directory_error(error),
@@ -335,8 +379,8 @@ mod tests {
         CardCertificate, CardKeyProfile, CertificateDer, CertificateReadFailure,
     };
 
-    const SAFE_RETRIES: u8 = 3;
-    const LOW_RETRIES: u8 = 2;
+    const SAFE_RETRIES: u8 = 2;
+    const LOW_RETRIES: u8 = 1;
     const NO_RETRIES: u8 = 0;
     const PUBLIC_PREFLIGHT_CALLS: usize = 2;
     /// The preflight's two probes and the probe of the VERIFY primitive's floor.
@@ -815,11 +859,66 @@ mod tests {
             QualifiedSignFailure::SigningRejected
         );
         assert_eq!(
+            super::map_unlock_error::<&str>(
+                refineid_sign::QualifiedUnlockError::Pin2ChangeRequired
+            ),
+            QualifiedSignFailure::Pin2ChangeRequired
+        );
+        assert_eq!(
+            super::map_unlock_error::<&str>(refineid_sign::QualifiedUnlockError::Verify(
+                refineid_auth::AuthError::Pin2ChangeRequired
+            )),
+            QualifiedSignFailure::Pin2ChangeRequired
+        );
+        assert_eq!(
             super::map_sign_error::<&str>(refineid_sign::SignError::UnsupportedKey {
                 scheme: refineid_sign::SignScheme::Estonian,
                 key: refineid_sign::KeyRef::Sign,
             }),
             QualifiedSignFailure::SigningRejected
         );
+    }
+
+    #[test]
+    fn estonian_unchanged_pin2_refuses_before_sending_pin2() {
+        const TAG_PIN_CHANGED_HI: u8 = 0xDF;
+        const TAG_PIN_CHANGED_LO: u8 = 0x2F;
+        const PIN_CHANGED_LEN: u8 = 0x01;
+        const PIN_UNCHANGED: u8 = 0x00;
+        let unchanged_tlv = vec![
+            TAG_PIN_CHANGED_HI,
+            TAG_PIN_CHANGED_LO,
+            PIN_CHANGED_LEN,
+            PIN_UNCHANGED,
+        ];
+        let mut transport = ScriptedTransport::new(
+            vec![
+                // Scheme resolution: Citizen 6A88, Organizational 6A88, Estonian 63C2
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                response(status(SAFE_RETRIES), Vec::new()),
+                // PIN 2 preflight: 63C2
+                response(status(SAFE_RETRIES), Vec::new()),
+                // unlock_qualified_key: PIN 2 retry-floor probe (63C2) + GET DATA DF 2F -> unchanged (00)
+                response(status(SAFE_RETRIES), Vec::new()),
+                response(StatusWord::Success, unchanged_tlv),
+            ],
+            StatusWord::Success,
+            CardKeyProfile::EcdsaP384,
+        );
+
+        let result = qualified_sign(
+            &mut transport,
+            QualifiedSigningAlgorithm::EcdsaP384Sha384,
+            SYNTHETIC_PIN2.to_vec(),
+            QualifiedSigningInput::Message(SYNTHETIC_CONTENT),
+            SYNTHETIC_CERTIFICATE,
+        );
+
+        assert!(matches!(
+            result,
+            Err(QualifiedSignFailure::Pin2ChangeRequired)
+        ));
+        assert_eq!(transport.credential_calls, 0);
     }
 }

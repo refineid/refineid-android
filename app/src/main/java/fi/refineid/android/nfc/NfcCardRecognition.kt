@@ -46,6 +46,8 @@ internal data class NfcReaderSnapshot(
     val pin1Answer: Pin1Verification? = null,
     /** Why the card in the field cannot be used, while the status says so. */
     val cardProblem: NfcCardProblem? = null,
+    /** Whether an EstEID 2025 card's initial PIN 2 must be changed before signing. */
+    val pin2RequiresChangeBeforeSigning: Boolean = false,
 )
 
 /** Why a card that answered cannot be used; the holder is told which. */

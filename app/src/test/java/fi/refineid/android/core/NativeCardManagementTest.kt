@@ -336,6 +336,7 @@ internal class NativeCardManagementTest {
                 NativeCardManagementWire.SCHEME_ORGANIZATIONAL.toByte(),
                 NativeCardManagementWire.ACTIVATION_SCHEME_PUK.toByte(),
                 NativeCardManagementWire.ACTIVATION_NEEDS_PIN1_ONLY.toByte(),
+                NativeCardManagementWire.PIN2_CHANGE_NOT_REQUIRED.toByte(),
             )
         assertEquals(
             CardManagementResult.Success(
@@ -346,12 +347,44 @@ internal class NativeCardManagementTest {
                     scheme = NativePinReferenceScheme.ORGANIZATIONAL,
                     activationScheme = CardManagementScheme.PUK,
                     activationNeeds = CardActivationNeeds(pin1 = true, pin2 = false),
+                    pin2RequiresChangeBeforeSigning = false,
                     pinLengths = null,
                 ),
             ),
             NativeCardManagement.decodeCredentialHealth(baseReply),
         )
         assertZeroed(baseReply)
+
+        val estonianReply =
+            byteArrayOf(
+                NativeCardManagementWire.MANAGEMENT_TAG_SUCCEEDED.toByte(),
+                NativeCardManagementWire.PIN_STATE_REMAINING.toByte(),
+                ESTONIAN_PIN_TRY_LIMIT.toByte(),
+                NativeCardManagementWire.PIN_STATE_REMAINING.toByte(),
+                ESTONIAN_PIN_TRY_LIMIT.toByte(),
+                NativeCardManagementWire.PIN_STATE_REMAINING.toByte(),
+                ESTONIAN_PIN_TRY_LIMIT.toByte(),
+                NativeCardManagementWire.SCHEME_ESTONIAN.toByte(),
+                NativeCardManagementWire.ACTIVATION_SCHEME_UNKNOWN.toByte(),
+                NativeCardManagementWire.ACTIVATION_NEEDS_NONE.toByte(),
+                NativeCardManagementWire.PIN2_CHANGE_REQUIRED.toByte(),
+            )
+        assertEquals(
+            CardManagementResult.Success(
+                CredentialHealth(
+                    pin1State = NativePin1State.Remaining(ESTONIAN_PIN_TRY_LIMIT),
+                    pin2State = NativePin2State.Remaining(ESTONIAN_PIN_TRY_LIMIT),
+                    pukState = NativePin1State.Remaining(ESTONIAN_PIN_TRY_LIMIT),
+                    scheme = NativePinReferenceScheme.ESTONIAN,
+                    activationScheme = CardManagementScheme.UNKNOWN,
+                    activationNeeds = CardActivationNeeds(pin1 = false, pin2 = false),
+                    pin2RequiresChangeBeforeSigning = true,
+                    pinLengths = null,
+                ),
+            ),
+            NativeCardManagement.decodeCredentialHealth(estonianReply),
+        )
+        assertZeroed(estonianReply)
 
         val replyWithLengths =
             byteArrayOf(
@@ -365,6 +398,7 @@ internal class NativeCardManagementTest {
                 NativeCardManagementWire.SCHEME_CITIZEN.toByte(),
                 NativeCardManagementWire.ACTIVATION_SCHEME_PRESET.toByte(),
                 NativeCardManagementWire.ACTIVATION_NEEDS_BOTH.toByte(),
+                NativeCardManagementWire.PIN2_CHANGE_NOT_REQUIRED.toByte(),
                 CardPinLengths.FINEID.pin1.first
                     .toByte(),
                 CardPinLengths.FINEID.pin1.last

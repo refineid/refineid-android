@@ -150,5 +150,6 @@ private fun NativeQualifiedSignFailure.toQualifiedFailure(): QualifiedSignFailur
         NativeQualifiedSignFailure.CERTIFICATE_MISMATCH -> QualifiedSignFailure.CERTIFICATE_MISMATCH
         NativeQualifiedSignFailure.KEY_PROFILE_MISMATCH -> QualifiedSignFailure.KEY_PROFILE_MISMATCH
         NativeQualifiedSignFailure.SIGNING_REJECTED -> QualifiedSignFailure.SIGNING_REJECTED
+        NativeQualifiedSignFailure.PIN2_CHANGE_REQUIRED -> QualifiedSignFailure.PIN2_CHANGE_REQUIRED
         NativeQualifiedSignFailure.BRIDGE_ERROR -> QualifiedSignFailure.BRIDGE_ERROR
     }

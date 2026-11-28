@@ -67,6 +67,32 @@ class PinChangeTaskTest {
         )
     }
 
+    @Test
+    fun estonianCardWithUnchangedPin2SelectsChangePin2ByDefault() {
+        val estonian =
+            CredentialHealth(
+                pin1State = NativePin1State.Remaining(3),
+                pin2State = NativePin2State.Remaining(3),
+                pukState = NativePin1State.Remaining(3),
+                scheme = NativePinReferenceScheme.ESTONIAN,
+                activationScheme = CardManagementScheme.UNKNOWN,
+                activationNeeds = CardActivationNeeds(pin1 = false, pin2 = false),
+                pin2RequiresChangeBeforeSigning = true,
+            )
+        assertEquals(
+            ManagementTask.CHANGE_PIN2,
+            taskAfterAnswer(estonian, ManagementTask.CHANGE_PIN1),
+        )
+        assertEquals(
+            ManagementTask.RESET_PIN2,
+            taskAfterAnswer(estonian, ManagementTask.RESET_PIN2),
+        )
+        assertEquals(
+            ManagementTask.RESET_PIN2,
+            taskAfterAnswer(estonian.copy(pin2State = NativePin2State.Locked), ManagementTask.CHANGE_PIN1),
+        )
+    }
+
     private fun organisationCard(
         pin2State: NativePin2State = NativePin2State.Remaining(FINEID_PIN_TRY_LIMIT),
         activationScheme: CardManagementScheme = CardManagementScheme.PUK,

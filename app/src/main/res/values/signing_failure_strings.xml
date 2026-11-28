@@ -15,7 +15,7 @@
     <string name="signing_cause_card_not_ready">no card is ready for signing</string>
     <string name="signing_cause_card_unreachable">the card could not be reached</string>
     <string name="signing_cause_card_connection_lost">the connection to the card was lost</string>
-    <string name="signing_cause_pin2_low_attempts">Signature PIN&#160;2 has two or fewer attempts left, so RefineID did not use it</string>
+    <string name="signing_cause_pin2_low_attempts">Signature PIN&#160;2 has one attempt left, so RefineID did not use it</string>
     <string name="signing_cause_pin2_invalid_form">the entered Signature PIN&#160;2 does not have a valid form</string>
     <string name="signing_cause_pin2_verification_rejected">the card did not accept the check of Signature PIN&#160;2</string>
     <string name="signing_cause_certificate_unreadable">the card’s signing certificate could not be read</string>
