@@ -107,6 +107,7 @@ val repositoryShellScripts =
         "Scripts/install-device.sh",
         "Scripts/install-hooks.sh",
         "Scripts/release-play-store.sh",
+        "Scripts/sign-release-bundle.sh",
         "Scripts/stamp-version.sh",
         "Scripts/verify-commit.sh",
         "Scripts/verify-push.sh",

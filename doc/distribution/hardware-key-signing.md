@@ -1,65 +1,51 @@
-# Hardware Identity Card Signing & Google Cloud HSM Distribution
+# Android release signing on macOS
 
-Status: Active
+Gradle builds never read production signing keys or passwords. Routine debug
+and test builds sign with the Android SDK debug key without prompting for Touch
+ID, and local release builds produce unsigned artifacts
+(`app-release-unsigned.apk` and unsigned `app-release.aab`).
 
-Date: 2026-08-31
+Maintainer release signing runs outside Gradle through the installed
+`~/.local/bin/refineid-upload-sign` helper (installed from `refineid-release`).
+The helper holds encrypted release key bundles in
+`~/.signing/refineid/touchid/` protected by a macOS Secure Enclave `age`
+identity (`age-plugin-se`, `--access-control current-biometry`, no passcode
+fallback). Before decrypting, the helper stages the unsigned input bytes,
+displays the target role, expected certificate SHA-256, package, version, size,
+and exact input SHA-256 on the terminal, requires explicit approval plus Touch
+ID, signs those exact staged bytes, verifies the signature and certificate, and
+only then publishes to a fresh, distinct output path.
 
-## Architecture
+## Signing roles
 
-RefineID releases are secured by combining developer hardware identity card signatures with Google Play Cloud HSM protection:
+- **Google Play App Signing key**: Held exclusively by Google Play; signs APKs
+  delivered to Play Store users and never changes when the upload key rotates.
+- **Play Upload key (`play`)**: Signs `.aab` bundles for Google Play. Rotated
+  annually (first target: November 2027).
+- **Website / direct APK signer (`website`)**: Signs direct-distribution / beta
+  `.apk` builds produced by `Scripts/build-release-apk.sh`. Uses a dedicated
+  Touch ID–sealed RSA 4096 key (`73:2F:B7:12:…:0C:B9:66`) separate from the
+  Google Play upload key (`52:61:4E:45:…`) and stays pinned across annual Play
+  upload-key rotations.
+- **Linux diagnostic builder key**: Supplied on automated Linux builder hosts
+  via `REFINEID_KEYSTORE_PROPERTIES`; distinct from production keys and unset
+  by local release scripts.
 
-```
-[ Physical Identity Card (PIN 2 Qualified Key) ]
-                        │
-                        ▼ (PKCS#11 / SunPKCS11)
-          [ Signed App Bundle (.aab) ]
-                        │
-                        ▼ (Upload to Google Play)
-      [ Validated against Upload Certificate ]
-                        │
-                        ▼
-       [ Google Cloud HSM / Play App Signing ] ──► [ Signs final per-device APKs ]
-```
+## Standalone bundle signing
 
-### 1. Developer Upload Key (Hardware ID Card PIN 2)
-- The developer's physical identity card with **PIN 2 (Qualified Signature Key)** is used to sign release bundles (`.aab`) prior to upload.
-- Google Play validates every incoming release against the registered public **Upload Certificate**.
-- **PIN Security:** PIN 2 is never stored, committed, or hardcoded anywhere in the codebase. It is entered interactively or processed directly by the smartcard reader.
-
-### 2. Google Cloud HSM (Play App Signing)
-- Google Play App Signing holds the root App Signing Key in **Google Cloud Key Management Service (Cloud HSM)** backed by FIPS 140-2 Level 3 Hardware Security Modules.
-- Google verifies the developer's upload signature, removes the upload wrapper, and signs device-specific delivery APKs using the Cloud HSM key.
-
----
-
-## Workflow Guide
-
-### Step 1: Export Upload Certificate from Identity Card
-Export the public certificate from your card once to register in Play Console:
-
-```bash
-./Scripts/export-upload-certificate.sh upload_cert.pem
+```sh
+Scripts/gradle.sh :app:bundleRelease
+Scripts/sign-release-bundle.sh
 ```
 
-### Step 2: Register in Google Play Console
-1. Open **Google Play Console** -> **Setup** -> **App Integrity** -> **Play App Signing**.
-2. Select **Use Google Play App Signing**.
-3. Upload `upload_cert.pem` as your **Upload Key Certificate**.
+The default output is `app/build/outputs/bundle/release/app-release-signed.aab`
+(the output path must not already exist; pass a fresh path as the second
+argument when re-signing). For an internal-track Play release,
+`Scripts/release-play-store.sh` builds, signs into a fresh temporary directory,
+and publishes with `--artifact-dir`. For a direct-distribution APK,
+`Scripts/build-release-apk.sh` builds `app-release-unsigned.apk` and signs it
+with the `website` key.
 
-### Step 3: Build and Sign Releases
-Build the compliant release bundle:
-```bash
-Scripts/gradle.sh check bundleRelease
-```
-
-Sign the bundle using your hardware identity card:
-```bash
-./Scripts/sign-release-bundle.sh
-```
-
-### Step 4: Replacing / Rotating the Identity Card Key
-When your hardware identity card is renewed or replaced:
-1. Export the new public certificate: `./Scripts/export-upload-certificate.sh new_upload_cert.pem`
-2. In Google Play Console, go to **App integrity** -> **App signing**.
-3. Click **Request upload key reset** and upload `new_upload_cert.pem`.
-4. Google verifies and activates the new upload key.
+See the [release engineering runbook](https://github.com/refineid/refineid-release/blob/main/releng/android-release-secrets.md)
+for Secure Enclave setup, offline recovery backups, and voluntary annual Play
+upload-key rotation.
