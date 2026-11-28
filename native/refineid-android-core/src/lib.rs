@@ -28,8 +28,8 @@ use authentication_signer::{
 use card_access::{CardAccessProbeFailure, CardAccessSummary, probe_card_access};
 use card_certificate::{
     CardCertificate, CardKeyProfile, CertificateDer, CertificateReadFailure,
-    IntermediateCaCertificate, RootCaCertificate, read_authentication_certificate,
-    read_qualified_certificate,
+    IntermediateCaCertificate, RootCaCertificate, read_authentication_certificate_contact,
+    read_qualified_certificate_contact,
 };
 use card_transport::{AndroidCardTransport, CardExchangeLevel};
 use contactless::{
@@ -146,6 +146,7 @@ const QUALIFIED_SIGNATURE_INVALID_CERTIFICATE: u8 = 10;
 const QUALIFIED_SIGNATURE_CERTIFICATE_MISMATCH: u8 = 11;
 const QUALIFIED_SIGNATURE_KEY_PROFILE_MISMATCH: u8 = 12;
 const QUALIFIED_SIGNATURE_SIGNING_REJECTED: u8 = 13;
+const QUALIFIED_SIGNATURE_PIN2_CHANGE_REQUIRED: u8 = 14;
 
 const QUALIFIED_ALGORITHM_RSA_PKCS1_SHA384: u8 = 0;
 const QUALIFIED_ALGORITHM_ECDSA_P384_SHA384: u8 = 1;
@@ -155,6 +156,7 @@ const SHA384_DIGEST_LENGTH: usize = 48;
 
 const PIN_REFERENCE_CITIZEN: u8 = 0;
 const PIN_REFERENCE_ORGANIZATIONAL: u8 = 1;
+const PIN_REFERENCE_ESTONIAN: u8 = 2;
 
 const PIN_STATE_VERIFIED: u8 = 0;
 const PIN_STATE_REMAINING: u8 = 1;
@@ -470,7 +472,7 @@ fn read_authentication_certificate_native<'local>(
     let (result, bridge_failed) = {
         let exchange = JniBlockExchange::new(env, callback);
         let mut transport = AndroidCardTransport::new(exchange, level);
-        let result = read_authentication_certificate(&mut transport);
+        let result = read_authentication_certificate_contact(&mut transport);
         let exchange = transport.into_exchange();
         (result, exchange.bridge_failed())
     };
@@ -498,7 +500,7 @@ fn read_qualified_certificate_native<'local>(
     let (result, bridge_failed) = {
         let exchange = JniBlockExchange::new(env, callback);
         let mut transport = AndroidCardTransport::new(exchange, level);
-        let result = read_qualified_certificate(&mut transport);
+        let result = read_qualified_certificate_contact(&mut transport);
         let exchange = transport.into_exchange();
         (result, exchange.bridge_failed())
     };
@@ -1797,7 +1799,7 @@ fn encode_pin_preflight_reply(result: Result<PinPreflight, PinPreflightFailure>)
             let scheme_byte = match preflight.scheme {
                 PinReferenceScheme::Citizen => PIN_REFERENCE_CITIZEN,
                 PinReferenceScheme::Organizational => PIN_REFERENCE_ORGANIZATIONAL,
-                PinReferenceScheme::Estonian => return vec![PIN_PREFLIGHT_BRIDGE_ERROR],
+                PinReferenceScheme::Estonian => PIN_REFERENCE_ESTONIAN,
             };
             let reply: [u8; PIN_PREFLIGHT_REPLY_LENGTH] = [
                 PIN_PREFLIGHT_SUCCEEDED,
@@ -1907,6 +1909,7 @@ fn encode_qualified_signature_reply(
             QualifiedSignFailure::CertificateMismatch => QUALIFIED_SIGNATURE_CERTIFICATE_MISMATCH,
             QualifiedSignFailure::KeyProfileMismatch => QUALIFIED_SIGNATURE_KEY_PROFILE_MISMATCH,
             QualifiedSignFailure::SigningRejected => QUALIFIED_SIGNATURE_SIGNING_REJECTED,
+            QualifiedSignFailure::Pin2ChangeRequired => QUALIFIED_SIGNATURE_PIN2_CHANGE_REQUIRED,
             QualifiedSignFailure::CardUnavailable => QUALIFIED_SIGNATURE_CARD_UNAVAILABLE,
             QualifiedSignFailure::Transport => QUALIFIED_SIGNATURE_TRANSPORT_ERROR,
             QualifiedSignFailure::Bridge => QUALIFIED_SIGNATURE_BRIDGE_ERROR,
@@ -1979,10 +1982,11 @@ mod tests {
         EXCHANGE_LEVEL_APDU, EXCHANGE_LEVEL_T0_TPDU, KEY_PROFILE_RSA_2048, NO_RETRY_COUNT,
         PIN_PREFLIGHT_BRIDGE_ERROR, PIN_PREFLIGHT_CARD_UNAVAILABLE, PIN_PREFLIGHT_REPLY_LENGTH,
         PIN_PREFLIGHT_REPLY_LENGTH_BYTE, PIN_PREFLIGHT_SUCCEEDED, PIN_PREFLIGHT_TRANSPORT_ERROR,
-        PIN_REFERENCE_CITIZEN, PIN_REFERENCE_ORGANIZATIONAL, PIN_STATE_REMAINING, POLICY_PERMITTED,
-        QUALIFIED_ALGORITHM_ECDSA_P384_SHA384, QUALIFIED_ALGORITHM_RSA_PKCS1_SHA384,
-        QUALIFIED_PREHASHED_ECDSA_P384_SHA384, QUALIFIED_PREHASHED_RSA_PKCS1_SHA384,
-        QUALIFIED_SIGNATURE_CARD_UNAVAILABLE, QUALIFIED_SIGNATURE_REPLY_HEADER_LENGTH,
+        PIN_REFERENCE_CITIZEN, PIN_REFERENCE_ESTONIAN, PIN_REFERENCE_ORGANIZATIONAL,
+        PIN_STATE_REMAINING, POLICY_PERMITTED, QUALIFIED_ALGORITHM_ECDSA_P384_SHA384,
+        QUALIFIED_ALGORITHM_RSA_PKCS1_SHA384, QUALIFIED_PREHASHED_ECDSA_P384_SHA384,
+        QUALIFIED_PREHASHED_RSA_PKCS1_SHA384, QUALIFIED_SIGNATURE_CARD_UNAVAILABLE,
+        QUALIFIED_SIGNATURE_PIN2_CHANGE_REQUIRED, QUALIFIED_SIGNATURE_REPLY_HEADER_LENGTH,
         QUALIFIED_SIGNATURE_SUCCEEDED, QUALIFIED_SIGNATURE_WRONG_PIN,
         authentication_algorithm_from_jint, authentication_request_from_jint,
         encode_authentication_signature_reply, encode_card_access_reply, encode_certificate_reply,
@@ -2467,7 +2471,16 @@ mod tests {
             state: PinState::Remaining(SYNTHETIC_PIN_RETRY_COUNT),
             retry_floor_permits: true,
         }));
-        assert_eq!(estonian, vec![PIN_PREFLIGHT_BRIDGE_ERROR]);
+        assert_eq!(
+            estonian,
+            vec![
+                PIN_PREFLIGHT_SUCCEEDED,
+                PIN_REFERENCE_ESTONIAN,
+                PIN_STATE_REMAINING,
+                SYNTHETIC_PIN_RETRY_COUNT,
+                POLICY_PERMITTED,
+            ]
+        );
         assert_eq!(
             encode_pin_preflight_reply(Err(PinPreflightFailure::CardUnavailable)),
             vec![PIN_PREFLIGHT_CARD_UNAVAILABLE]
@@ -2537,6 +2550,10 @@ mod tests {
         assert_eq!(
             encode_qualified_signature_reply(Err(QualifiedSignFailure::CardUnavailable)),
             vec![QUALIFIED_SIGNATURE_CARD_UNAVAILABLE]
+        );
+        assert_eq!(
+            encode_qualified_signature_reply(Err(QualifiedSignFailure::Pin2ChangeRequired)),
+            vec![QUALIFIED_SIGNATURE_PIN2_CHANGE_REQUIRED]
         );
     }
 

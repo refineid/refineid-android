@@ -84,6 +84,7 @@ internal object NativePin2PreflightReply {
             when (reply[SCHEME_OFFSET].toUnsignedInt()) {
                 PIN_REFERENCE_CITIZEN -> NativePinReferenceScheme.CITIZEN
                 PIN_REFERENCE_ORGANIZATIONAL -> NativePinReferenceScheme.ORGANIZATIONAL
+                PIN_REFERENCE_ESTONIAN -> NativePinReferenceScheme.ESTONIAN
                 else -> return bridgeFailure()
             }
         val retryCount = reply[RETRY_COUNT_OFFSET].toUnsignedInt()
@@ -139,7 +140,7 @@ internal object NativePin2PreflightReply {
                 POLICY_PERMITTED -> true
                 else -> return bridgeFailure()
             }
-        if (permitted != expectedRetryFloor(state)) {
+        if (permitted != expectedRetryFloor(scheme, state)) {
             return bridgeFailure()
         }
         return NativePin2PreflightResult.Success(
@@ -162,11 +163,14 @@ internal object NativePin2PreflightReply {
         }
 
     /**
-     * The core's rule: refused at two or one tries left or an unreadable
-     * counter, sent otherwise. At no tries left or blocked the card answers
+     * The core's rule: refused at one try left or an unreadable counter,
+     * sent otherwise. At no tries left or blocked the card answers
      * for itself and spends nothing.
      */
-    private fun expectedRetryFloor(state: NativePin2State): Boolean =
+    private fun expectedRetryFloor(
+        scheme: NativePinReferenceScheme,
+        state: NativePin2State,
+    ): Boolean =
         when (state) {
             NativePin2State.Verified,
             NativePin2State.Locked,
@@ -176,7 +180,7 @@ internal object NativePin2PreflightReply {
 
             is NativePin2State.Remaining -> {
                 state.attempts == EXHAUSTED_RETRY_COUNT ||
-                    state.attempts in MINIMUM_SAFE_RETRY_COUNT..FINEID_PIN_TRY_LIMIT
+                    state.attempts in MINIMUM_SAFE_RETRY_COUNT..scheme.pinTryLimit()
             }
 
             NativePin2State.NoInformation,
@@ -198,6 +202,7 @@ internal object NativePin2PreflightReply {
 
     private const val PIN_REFERENCE_CITIZEN = 0
     private const val PIN_REFERENCE_ORGANIZATIONAL = 1
+    private const val PIN_REFERENCE_ESTONIAN = 2
 
     private const val PIN2_STATE_VERIFIED = 0
     private const val PIN2_STATE_REMAINING = 1
@@ -217,7 +222,7 @@ internal object NativePin2PreflightReply {
     private const val FAILURE_REPLY_LENGTH = 1
     private const val SUCCESS_REPLY_LENGTH = 5
     private const val NO_RETRY_COUNT = 0xFF
-    private const val MINIMUM_SAFE_RETRY_COUNT = 3
+    private const val MINIMUM_SAFE_RETRY_COUNT = 2
     private const val EXHAUSTED_RETRY_COUNT = 0
     private const val ZERO_BYTE: Byte = 0
 }

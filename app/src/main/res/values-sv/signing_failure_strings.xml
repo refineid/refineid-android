@@ -15,7 +15,7 @@
     <string name="signing_cause_card_not_ready">inget kort är redo för signering</string>
     <string name="signing_cause_card_unreachable">kortet kunde inte nås</string>
     <string name="signing_cause_card_connection_lost">anslutningen till kortet bröts</string>
-    <string name="signing_cause_pin2_low_attempts">signaturkod&#160;2 har två eller färre försök kvar, så RefineID använde den inte</string>
+    <string name="signing_cause_pin2_low_attempts">signaturkod&#160;2 har ett försök kvar, så RefineID använde den inte</string>
     <string name="signing_cause_pin2_invalid_form">den angivna signaturkod&#160;2 har inte giltig form</string>
     <string name="signing_cause_pin2_verification_rejected">kortet godtog inte kontrollen av signaturkod&#160;2</string>
     <string name="signing_cause_certificate_unreadable">kortets signaturcertifikat kunde inte läsas</string>

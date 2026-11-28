@@ -5,6 +5,7 @@ internal object UiAutomationIds {
     const val MAIN_SCREEN = "mainScreen"
     const val VERIFY_ROW = "verifyRow"
     const val SIGN_ROW = "signRow"
+    const val PIN2_CHANGE_REQUIRED_NOTICE = "pin2ChangeRequiredNotice"
     const val VERIFY_SCREEN = "verifyScreen"
     const val SIGN_SCREEN = "signScreen"
     const val BACK_ACTION = "backAction"

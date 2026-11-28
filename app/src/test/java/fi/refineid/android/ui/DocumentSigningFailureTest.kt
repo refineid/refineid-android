@@ -34,8 +34,12 @@ class DocumentSigningFailureTest {
             DocumentSigningStop.Status(DocumentSigningStatus.PIN_LOCKED),
             QualifiedSignFailure.PIN_LOCKED.signingStop(),
         )
+        assertEquals(
+            DocumentSigningStop.Status(DocumentSigningStatus.PIN2_CHANGE_REQUIRED),
+            QualifiedSignFailure.PIN2_CHANGE_REQUIRED.signingStop(),
+        )
         val statusStops = stops.filterIsInstance<DocumentSigningStop.Status>()
-        assertEquals(WRONG_PIN_AND_PIN_LOCKED_KEEP_STATUS, statusStops.size)
+        assertEquals(STATUS_ONLY_QUALIFIED_STOPS, statusStops.size)
     }
 
     @Test
@@ -111,8 +115,8 @@ class DocumentSigningFailureTest {
         const val SENTENCE_END = "."
         const val NO_BREAK_SPACE = " "
 
-        /** WRONG_PIN and PIN_LOCKED keep their status instead of failing. */
-        const val WRONG_PIN_AND_PIN_LOCKED_KEEP_STATUS = 2
+        /** WRONG_PIN, PIN_LOCKED, and PIN2_CHANGE_REQUIRED keep their status instead of failing. */
+        const val STATUS_ONLY_QUALIFIED_STOPS = 3
         val SPLIT_PIN_NAME = Regex("(PIN|kod|tunnuslu\\p{L}*) [12](?!\\d)")
         val STRING_NAMES: Map<Int, String> =
             R.string::class.java.fields.associate { field -> field.getInt(null) to field.name }

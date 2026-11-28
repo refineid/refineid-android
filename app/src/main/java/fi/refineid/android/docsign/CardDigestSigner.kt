@@ -61,6 +61,10 @@ internal class CardDigestSigner(
     AutoCloseable {
     private var certificate: NativeQualifiedCertificate? = null
 
+    @Volatile
+    var pin2ChangeRequired: Boolean = false
+        private set
+
     override fun signatureCertificate(): ByteArray {
         val read =
             await<NativeCertificateReadResult<NativeQualifiedCertificate>> { card.requestQualifiedCertificate(it) }
@@ -128,9 +132,20 @@ internal class CardDigestSigner(
     /** The holder's next PIN 2 after [failure], or the refusal that ends the signing. */
     private fun nextPin(failure: QualifiedSignResult.Failure): Pin2Submission =
         when (val answer = RappCardAnswer.of(failure.kind, failure.remainingRetries)) {
-            is RappCardAnswer.WrongPin -> pin2Entry.pin2(answer.attemptsLeft) ?: throw CardSignRefusal.Declined()
-            is RappCardAnswer.Ends -> throw refusal(answer.failure)
-            RappCardAnswer.Done, RappCardAnswer.NotHeld -> throw CardSignRefusal.CardFailed()
+            is RappCardAnswer.WrongPin -> {
+                pin2Entry.pin2(answer.attemptsLeft) ?: throw CardSignRefusal.Declined()
+            }
+
+            is RappCardAnswer.Ends -> {
+                if (answer.failure == RappCardFailure.PIN2_CHANGE_REQUIRED) {
+                    pin2ChangeRequired = true
+                }
+                throw refusal(answer.failure)
+            }
+
+            RappCardAnswer.Done, RappCardAnswer.NotHeld -> {
+                throw CardSignRefusal.CardFailed()
+            }
         }
 
     /** The one PIN 2 entry of a signing, replaced after a wrong PIN. */
@@ -221,6 +236,7 @@ internal class CardDigestSigner(
                 RappCardFailure.RETRY_FLOOR,
                 RappCardFailure.PIN1_BLOCKED,
                 RappCardFailure.PIN2_BLOCKED,
+                RappCardFailure.PIN2_CHANGE_REQUIRED,
                 -> CardSignRefusal.RetryFloor()
 
                 RappCardFailure.CARD_ERROR -> CardSignRefusal.CardUnavailable()

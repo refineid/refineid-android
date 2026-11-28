@@ -10,7 +10,7 @@ internal enum class RappCardFailure {
     /** The holder declined or cancelled on the phone: `user_cancelled`. */
     USER_CANCELLED,
 
-    /** The card allows two or one PIN attempts, or will not say how many: `retry_floor`. */
+    /** The card allows one PIN attempt, or will not say how many: `retry_floor`. */
     RETRY_FLOOR,
 
     /** The card answered that PIN 1 is blocked: `retry_floor` on the wire, "blocked" to the holder. */
@@ -18,6 +18,12 @@ internal enum class RappCardFailure {
 
     /** The card answered that PIN 2 is blocked: `retry_floor` on the wire, "blocked" to the holder. */
     PIN2_BLOCKED,
+
+    /**
+     * EstEID 2025 Signature PIN 2 is still at its factory value: `retry_floor`
+     * on the wire, change notice to the holder.
+     */
+    PIN2_CHANGE_REQUIRED,
 
     /** The card did not answer: `card_error`. */
     CARD_ERROR,
@@ -82,7 +88,7 @@ internal sealed interface RappCardAnswer {
 
     companion object {
         /** The fewest attempts a card must allow before RefineID presents a PIN to it. */
-        const val MINIMUM_REMAINING_ATTEMPTS = 3
+        const val MINIMUM_REMAINING_ATTEMPTS = 2
 
         /** The answer of an authentication command that failed with [failure]. */
         fun of(
@@ -138,6 +144,10 @@ internal sealed interface RappCardAnswer {
 
                 QualifiedSignFailure.PIN_LOCKED -> {
                     Ends(RappCardFailure.PIN2_BLOCKED)
+                }
+
+                QualifiedSignFailure.PIN2_CHANGE_REQUIRED -> {
+                    Ends(RappCardFailure.PIN2_CHANGE_REQUIRED)
                 }
 
                 QualifiedSignFailure.CARD_UNAVAILABLE,

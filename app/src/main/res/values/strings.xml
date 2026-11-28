@@ -96,9 +96,10 @@
     <string name="confirm_pin_reset_warning" tools:ignore="PluralsCandidate">A wrong %1$s spends one attempt. %2$d attempts remain.</string>
     <string name="proceed">Proceed</string>
     <string name="spent_attempts_notice" tools:ignore="PluralsCandidate">%1$s: %2$d of %3$d attempts left.</string>
-    <string name="refuse_low_attempts_pin">RefineID will not use a credential with two or fewer attempts left. The PUK can set a new one here.</string>
-    <string name="refuse_low_attempts_puk">RefineID will not use either of the final two PUK attempts.</string>
-    <string name="rapp_retry_floor">RefineID will not use a PIN with two or fewer attempts left. The PUK can set a new PIN.</string>
+    <string name="refuse_low_attempts_pin">RefineID will not use a credential on its last attempt. The PUK can set a new one here.</string>
+    <string name="refuse_low_attempts_puk">RefineID will not use the last PUK attempt.</string>
+    <string name="rapp_retry_floor">RefineID will not use a PIN on its last attempt. The PUK can set a new PIN.</string>
+    <string name="pin2_change_required_before_signing">Change PIN&#160;2 so you can sign documents.</string>
     <string name="pin1_blocked">Basic PIN&#160;1 blocked\nReset Basic PIN&#160;1 with your PUK.</string>
     <string name="pin2_blocked">Signature PIN&#160;2 blocked\nReset Signature PIN&#160;2 with your PUK.</string>
     <string name="puk_reported_blocked">The card reports the PUK blocked

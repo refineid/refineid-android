@@ -49,6 +49,7 @@ import uniffi.refineid_doc_sign_android.TimestampAuthority
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * How a signing request reaches the card. A wired reader already holds
@@ -76,6 +77,7 @@ internal fun DocumentSigningHarness(
     tap: DocumentSignTap?,
     timestampAuthorityRepository: TimestampAuthorityRepository?,
     onComplete: () -> Unit = {},
+    onPin2ChangeRequired: (QualifiedCardService) -> (() -> Unit) = { {} },
 ) {
     if (timestampAuthorityRepository == null) {
         return
@@ -109,6 +111,13 @@ internal fun DocumentSigningHarness(
             }
         }
     availabilityHolder.value = signingAvailable
+    val pin2ChangeCallbackHolder =
+        remember {
+            object {
+                var value: (QualifiedCardService) -> (() -> Unit) = { {} }
+            }
+        }
+    pin2ChangeCallbackHolder.value = onPin2ChangeRequired
     val session =
         remember(context.contentResolver, scope, timestampAuthorityRepository) {
             DocumentSigningHarnessSession(
@@ -119,6 +128,7 @@ internal fun DocumentSigningHarness(
                 scope = scope,
                 timestampAuthorityRepository = timestampAuthorityRepository,
                 tap = { tapHolder.value },
+                onPin2ChangeRequired = { service -> pin2ChangeCallbackHolder.value(service) },
             )
         }
     DisposableEffect(session) {
@@ -229,6 +239,7 @@ internal class DocumentSigningHarnessSession(
     private val scope: CoroutineScope,
     private val timestampAuthorityRepository: TimestampAuthorityRepository,
     private val tap: () -> DocumentSignTap?,
+    private val onPin2ChangeRequired: (QualifiedCardService) -> (() -> Unit) = { {} },
 ) : AutoCloseable {
     private var selectedItems by mutableStateOf<List<SelectedItem>>(emptyList())
     private var isClosed = false
@@ -382,17 +393,23 @@ internal class DocumentSigningHarnessSession(
         status = DocumentSigningStatus.SIGNING
         val entry = SingleEntry(pin2)
         val events = HolderEvents()
+        val notifyPin2ChangeRequired = onPin2ChangeRequired(service)
+        val pin2ChangeDetected = AtomicBoolean(false)
         signingJob =
             scope.launch {
                 try {
                     val outputs =
-                        withContext(Dispatchers.IO) { signOnCard(service, items, targetFormat, entry, events) }
+                        withContext(Dispatchers.IO) {
+                            signOnCard(service, items, targetFormat, entry, events) {
+                                pin2ChangeDetected.set(true)
+                            }
+                        }
                     offerSave(outputs)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: SignFailure) {
                     AppTrace.documentSigningFailed(failureName(failure))
-                    stop(failure.signingStop(entry.wrongPin))
+                    stop(failure.signingStop(entry.wrongPin, pin2ChangeDetected.get()))
                 } catch (_: TimestampAuthorityStoreException) {
                     AppTrace.documentSigningFailed(TIMESTAMP_SETTINGS_FAILURE)
                     fail(TimestampSettingsFailure)
@@ -403,8 +420,14 @@ internal class DocumentSigningHarnessSession(
                     AppTrace.documentSigningFailed(RUNTIME_FAILURE)
                     fail(internalFailure(SigningFailureOutcome.NOT_SIGNED))
                 } finally {
-                    entry.close()
-                    tap()?.end?.invoke()
+                    try {
+                        if (pin2ChangeDetected.get()) {
+                            notifyPin2ChangeRequired()
+                        }
+                    } finally {
+                        entry.close()
+                        tap()?.end?.invoke()
+                    }
                 }
             }
     }
@@ -440,6 +463,7 @@ internal class DocumentSigningHarnessSession(
         targetFormat: SignatureFormat,
         entry: Pin2Entry,
         events: SigningEvents,
+        onPin2ChangeDetected: () -> Unit,
     ): SignedOutputs {
         CoreDocuments.installHttpClient()
         documentsDirectory.mkdirs()
@@ -452,18 +476,26 @@ internal class DocumentSigningHarnessSession(
                     SignatureFormat.PDF -> DocumentFormat.PADES
                     SignatureFormat.CONTAINER -> DocumentFormat.ASIC_E
                 }
+            var signerPin2ChangeRequired = false
             val outcomes =
                 CardDigestSigner(service, entry, events).use { signer ->
-                    CoreDocuments.sign(
-                        signer = signer,
-                        inputs = items.map { item -> NamedInput(item.name) { openInput(item.uri) } },
-                        workDirectory = documentsDirectory,
-                        outputDirectory = outputDirectory,
-                        format = format,
-                        locale = context.resources.configuration.locales[0],
-                        timestampAuthorities = authorities,
-                        signerAnchors = signerAnchors(),
-                    )
+                    try {
+                        CoreDocuments.sign(
+                            signer = signer,
+                            inputs = items.map { item -> NamedInput(item.name) { openInput(item.uri) } },
+                            workDirectory = documentsDirectory,
+                            outputDirectory = outputDirectory,
+                            format = format,
+                            locale = context.resources.configuration.locales[0],
+                            timestampAuthorities = authorities,
+                            signerAnchors = signerAnchors(),
+                        )
+                    } finally {
+                        if (signer.pin2ChangeRequired) {
+                            signerPin2ChangeRequired = true
+                            onPin2ChangeDetected()
+                        }
+                    }
                 }
             val files = outcomes.filterIsInstance<DocumentOutcome.Signed>().map { File(it.document.path) }
             val failure = outcomes.filterIsInstance<DocumentOutcome.Failed>().firstOrNull()?.failure
@@ -476,7 +508,10 @@ internal class DocumentSigningHarnessSession(
                 files = files,
                 isContainer = format == DocumentFormat.ASIC_E,
                 savedStop =
-                    failure?.signingStop(wrongPin = false)
+                    failure?.signingStop(
+                        wrongPin = false,
+                        pin2ChangeRequired = signerPin2ChangeRequired,
+                    )
                         ?: DocumentSigningStop.Status(DocumentSigningStatus.SIGNED),
             ).also { kept = true }
         } finally {

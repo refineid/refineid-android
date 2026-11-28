@@ -5,6 +5,7 @@ private const val MAXIMUM_PIN_RETRY_NIBBLE = 0x0F
 internal enum class NativePinReferenceScheme {
     CITIZEN,
     ORGANIZATIONAL,
+    ESTONIAN,
 }
 
 /**
@@ -14,6 +15,19 @@ internal enum class NativePinReferenceScheme {
  * pristine retry state.
  */
 internal const val FINEID_PIN_TRY_LIMIT = 5
+
+/** The PIN Try Limit EstEID 2025 cards are issued with (GED24035_015). */
+internal const val ESTONIAN_PIN_TRY_LIMIT = 3
+
+/** The maximum retry count a PIN starts with under this card's numbering. */
+internal fun NativePinReferenceScheme.pinTryLimit(): Int =
+    when (this) {
+        NativePinReferenceScheme.CITIZEN,
+        NativePinReferenceScheme.ORGANIZATIONAL,
+        -> FINEID_PIN_TRY_LIMIT
+
+        NativePinReferenceScheme.ESTONIAN -> ESTONIAN_PIN_TRY_LIMIT
+    }
 
 internal sealed interface NativePin1State {
     data object Verified : NativePin1State
@@ -45,10 +59,10 @@ internal sealed interface NativePin1State {
  * one operation to the next, so its status reads verified rather than as
  * a count.
  */
-internal fun NativePin1State.attemptsLeft(): Int? =
+internal fun NativePin1State.attemptsLeft(scheme: NativePinReferenceScheme = NativePinReferenceScheme.CITIZEN): Int? =
     when (this) {
         is NativePin1State.Remaining -> attempts
-        NativePin1State.Verified -> FINEID_PIN_TRY_LIMIT
+        NativePin1State.Verified -> scheme.pinTryLimit()
         NativePin1State.Locked -> 0
         NativePin1State.NoInformation, NativePin1State.Unrecognized -> null
     }
@@ -115,6 +129,7 @@ internal object NativePin1PreflightReply {
             when (reply[SCHEME_OFFSET].toUnsignedInt()) {
                 PIN_REFERENCE_CITIZEN -> NativePinReferenceScheme.CITIZEN
                 PIN_REFERENCE_ORGANIZATIONAL -> NativePinReferenceScheme.ORGANIZATIONAL
+                PIN_REFERENCE_ESTONIAN -> NativePinReferenceScheme.ESTONIAN
                 else -> return bridgeFailure()
             }
         val retryCount = reply[RETRY_COUNT_OFFSET].toUnsignedInt()
@@ -170,7 +185,7 @@ internal object NativePin1PreflightReply {
                 POLICY_PERMITTED -> true
                 else -> return bridgeFailure()
             }
-        if (permitted != expectedRetryFloor(state)) {
+        if (permitted != expectedRetryFloor(scheme, state)) {
             return bridgeFailure()
         }
         return NativePin1PreflightResult.Success(
@@ -193,11 +208,14 @@ internal object NativePin1PreflightReply {
         }
 
     /**
-     * The core's rule: refused at two or one tries left or an unreadable
-     * counter, sent otherwise. At no tries left or blocked the card answers
+     * The core's rule: refused at one try left or an unreadable counter,
+     * sent otherwise. At no tries left or blocked the card answers
      * for itself and spends nothing.
      */
-    private fun expectedRetryFloor(state: NativePin1State): Boolean =
+    private fun expectedRetryFloor(
+        scheme: NativePinReferenceScheme,
+        state: NativePin1State,
+    ): Boolean =
         when (state) {
             NativePin1State.Verified,
             NativePin1State.Locked,
@@ -207,7 +225,7 @@ internal object NativePin1PreflightReply {
 
             is NativePin1State.Remaining -> {
                 state.attempts == EXHAUSTED_RETRY_COUNT ||
-                    state.attempts in MINIMUM_SAFE_RETRY_COUNT..FINEID_PIN_TRY_LIMIT
+                    state.attempts in MINIMUM_SAFE_RETRY_COUNT..scheme.pinTryLimit()
             }
 
             NativePin1State.NoInformation,
@@ -229,6 +247,7 @@ internal object NativePin1PreflightReply {
 
     private const val PIN_REFERENCE_CITIZEN = 0
     private const val PIN_REFERENCE_ORGANIZATIONAL = 1
+    private const val PIN_REFERENCE_ESTONIAN = 2
 
     private const val PIN1_STATE_VERIFIED = 0
     private const val PIN1_STATE_REMAINING = 1
@@ -249,6 +268,6 @@ internal object NativePin1PreflightReply {
     private const val SUCCESS_REPLY_LENGTH = 5
     private const val UNSIGNED_BYTE_MASK = 0xFF
     private const val NO_RETRY_COUNT = 0xFF
-    private const val MINIMUM_SAFE_RETRY_COUNT = 3
+    private const val MINIMUM_SAFE_RETRY_COUNT = 2
     private const val EXHAUSTED_RETRY_COUNT = 0
 }

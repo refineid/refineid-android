@@ -116,7 +116,10 @@ internal fun saveFailure(partly: Boolean): DocumentSigningFailure =
  * [wrongPin] when the card already refused one PIN 2 entry, so a
  * declined re-entry reads as the wrong PIN.
  */
-internal fun SignFailure.signingStop(wrongPin: Boolean): DocumentSigningStop =
+internal fun SignFailure.signingStop(
+    wrongPin: Boolean,
+    pin2ChangeRequired: Boolean = false,
+): DocumentSigningStop =
     when (this) {
         is SignFailure.Card -> {
             when (refusal) {
@@ -129,7 +132,13 @@ internal fun SignFailure.signingStop(wrongPin: Boolean): DocumentSigningStop =
                 }
 
                 is CardSignRefusal.RetryFloor -> {
-                    DocumentSigningStop.Status(DocumentSigningStatus.PIN_LOCKED)
+                    DocumentSigningStop.Status(
+                        if (pin2ChangeRequired) {
+                            DocumentSigningStatus.PIN2_CHANGE_REQUIRED
+                        } else {
+                            DocumentSigningStatus.PIN_LOCKED
+                        },
+                    )
                 }
 
                 is CardSignRefusal.CardUnavailable,
@@ -234,6 +243,10 @@ internal fun QualifiedSignFailure.signingStop(): DocumentSigningStop =
             DocumentSigningStop.Status(DocumentSigningStatus.PIN_LOCKED)
         }
 
+        QualifiedSignFailure.PIN2_CHANGE_REQUIRED -> {
+            DocumentSigningStop.Status(DocumentSigningStatus.PIN2_CHANGE_REQUIRED)
+        }
+
         else -> {
             DocumentSigningStop.Failed(cardFailure())
         }
@@ -285,6 +298,7 @@ private fun QualifiedSignFailure.cardFailure(): DocumentSigningFailure {
             QualifiedSignFailure.BRIDGE_ERROR,
             QualifiedSignFailure.WRONG_PIN,
             QualifiedSignFailure.PIN_LOCKED,
+            QualifiedSignFailure.PIN2_CHANGE_REQUIRED,
             -> {
                 R.string.signing_cause_internal_error to R.string.signing_action_report
             }

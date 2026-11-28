@@ -16,12 +16,14 @@ import fi.refineid.android.core.AuthenticationSigningAlgorithm
 import fi.refineid.android.core.AuthenticationSigningInputMode
 import fi.refineid.android.core.CanSessionStore
 import fi.refineid.android.core.CanSubmission
+import fi.refineid.android.core.CardManagementResult
 import fi.refineid.android.core.CardManagementService
 import fi.refineid.android.core.CertificateHolderName
 import fi.refineid.android.core.NativeAuthenticationCertificate
 import fi.refineid.android.core.NativeCertificateReadFailure
 import fi.refineid.android.core.NativeContactlessOpenResult
 import fi.refineid.android.core.NativeCore
+import fi.refineid.android.core.NativePinReferenceScheme
 import fi.refineid.android.core.PersonCardDetails
 import fi.refineid.android.core.Pin1Submission
 import fi.refineid.android.core.Pin1VerificationResult
@@ -91,6 +93,7 @@ internal data class UsbReaderSnapshot(
     val authenticationStatus: AuthenticationStatus = AuthenticationStatus.IDLE,
     val holderName: String? = null,
     val cardDetails: PersonCardDetails? = null,
+    val pin2RequiresChangeBeforeSigning: Boolean = false,
     val availableReaders: List<UsbReaderInfo> = emptyList(),
 )
 
@@ -328,6 +331,21 @@ internal class UsbReaderController(
         AppTrace.usbControllerStopped()
     }
 
+    fun setPin2RequiresChangeBeforeSigning(
+        required: Boolean,
+        expectedGeneration: Int? = null,
+    ) {
+        checkMainThread()
+        if (
+            !isCardReady ||
+            (expectedGeneration != null && expectedGeneration != probeGeneration) ||
+            latestSnapshot.pin2RequiresChangeBeforeSigning == required
+        ) {
+            return
+        }
+        publish(latestSnapshot.copy(pin2RequiresChangeBeforeSigning = required))
+    }
+
     fun selectDevice(deviceId: Int) {
         checkMainThread()
         if (preferredDeviceId == deviceId && selectedDevice?.deviceId == deviceId) {
@@ -563,8 +581,9 @@ internal class UsbReaderController(
                 CanSessionStore.remember(it)
             }
             val canBytes = can.transfer()
+            val session = activeSession
             val result =
-                activeSession?.openContactless(canBytes) ?: run {
+                session?.openContactless(canBytes) ?: run {
                     canBytes.fill(0)
                     NativeContactlessOpenResult.Failure(
                         NativeCertificateReadFailure.CARD_UNAVAILABLE,
@@ -593,11 +612,21 @@ internal class UsbReaderController(
             val snapshot =
                 when (result) {
                     is NativeContactlessOpenResult.Success -> {
+                        val pin2ChangeRequired =
+                            if (result.preflight.referenceScheme == NativePinReferenceScheme.ESTONIAN) {
+                                val health = session?.probeCredentialHealth(readPinLengths = false)
+                                (health as? CardManagementResult.Success)
+                                    ?.value
+                                    ?.pin2RequiresChangeBeforeSigning == true
+                            } else {
+                                false
+                            }
                         UsbReaderSnapshot(
                             status = ReaderConnectionStatus.READY,
                             cardPresence = CardPresence.PRESENT,
                             holderName = effectiveHolder,
                             cardDetails = cardDetails ?: previousCardDetails,
+                            pin2RequiresChangeBeforeSigning = pin2ChangeRequired,
                         )
                     }
 
@@ -827,6 +856,7 @@ internal class UsbReaderController(
                                     cardPresence = CardPresence.PRESENT,
                                     holderName = holder,
                                     cardDetails = cardDetails,
+                                    pin2RequiresChangeBeforeSigning = result.pin2RequiresChangeBeforeSigning,
                                 )
                             }
 
@@ -1146,4 +1176,5 @@ private fun UsbReaderSnapshot.withoutAuthentication(status: ReaderConnectionStat
         cardDetails = null,
         availableReaders = emptyList(),
         authenticationStatus = AuthenticationStatus.IDLE,
+        pin2RequiresChangeBeforeSigning = false,
     )

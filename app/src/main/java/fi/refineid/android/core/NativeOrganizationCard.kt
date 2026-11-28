@@ -456,11 +456,11 @@ internal object NativeOrganizationOpenReply {
 
 /**
  * Whether PIN 1 is not offered for an organization card with this many tries
- * left: core's floor refuses two or one, and a blocked PIN takes the PUK. An
+ * left: core's floor refuses one try left, and a blocked PIN takes the PUK. An
  * unread counter still offers the entry; `MSE:Set AT` reads it again before any
  * try can be spent, and the floor decides there.
  */
 internal fun organizationPin1Refused(attemptsLeft: Int?): Boolean =
     attemptsLeft != null && attemptsLeft < ORGANIZATION_PIN1_LOWEST_OFFERED
 
-private const val ORGANIZATION_PIN1_LOWEST_OFFERED = 3
+private const val ORGANIZATION_PIN1_LOWEST_OFFERED = 2

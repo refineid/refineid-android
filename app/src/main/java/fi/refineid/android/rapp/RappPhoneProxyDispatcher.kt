@@ -98,6 +98,7 @@ internal class RappPhoneProxyDispatcher(
     private val offeredCard: suspend () -> RappOfferedCard = { RappOfferedCard.Absent },
     private val cardReader: () -> RappCardReader = { RappCardReader.ABSENT },
     private val onAuthenticationVerified: ((ByteArray, Pin1Retention, Long) -> Boolean)? = null,
+    private val capturePin2ChangeRequired: ((QualifiedCardService) -> (() -> Unit))? = null,
 ) : AutoCloseable {
     private var activeListener: StreamRelayListener? = null
     private var bleServer: RappBleGattServer? = null
@@ -1479,6 +1480,10 @@ internal class RappPhoneProxyDispatcher(
                 scope.launch(Dispatchers.Main) { inbox.tell(R.string.pin2_blocked) }
             }
 
+            RappCardFailure.PIN2_CHANGE_REQUIRED -> {
+                scope.launch(Dispatchers.Main) { inbox.tell(R.string.pin2_change_required_before_signing) }
+            }
+
             RappCardFailure.USER_CANCELLED,
             RappCardFailure.CARD_ERROR,
             RappCardFailure.UNSUPPORTED,
@@ -1493,6 +1498,7 @@ internal class RappPhoneProxyDispatcher(
                 RappCardFailure.RETRY_FLOOR,
                 RappCardFailure.PIN1_BLOCKED,
                 RappCardFailure.PIN2_BLOCKED,
+                RappCardFailure.PIN2_CHANGE_REQUIRED,
                 -> it.retryFloor(wire)
 
                 RappCardFailure.CARD_ERROR -> it.cardError(wire)
@@ -2304,6 +2310,7 @@ internal class RappPhoneProxyDispatcher(
         pin: Pin2Submission,
     ): QualifiedSignResult? {
         val service = qualifiedCardService() ?: return null
+        val notifyPin2ChangeRequired = capturePin2ChangeRequired?.invoke(service)
         val deferred = CompletableDeferred<QualifiedSignResult>()
         service.requestQualifiedDigestSignature(
             algorithm = algorithm,
@@ -2311,7 +2318,13 @@ internal class RappPhoneProxyDispatcher(
             digest = digest,
             expectedCertificate = certificate,
         ) { result -> deferred.complete(result) }
-        return deferred.await()
+        val result = deferred.await()
+        if (result is QualifiedSignResult.Failure && result.kind == QualifiedSignFailure.PIN2_CHANGE_REQUIRED) {
+            notifyPin2ChangeRequired?.let { notify ->
+                scope.launch(Dispatchers.Main) { notify() }
+            }
+        }
+        return result
     }
 
     /** The section 9.2 wire form of a qualified signature: raw `r || s` for ECDSA. */

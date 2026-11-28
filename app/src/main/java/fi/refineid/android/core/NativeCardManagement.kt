@@ -55,6 +55,7 @@ internal data class CredentialHealth(
     val scheme: NativePinReferenceScheme,
     val activationScheme: CardManagementScheme,
     val activationNeeds: CardActivationNeeds,
+    val pin2RequiresChangeBeforeSigning: Boolean = false,
     val pinLengths: CardPinLengths? = null,
 )
 
@@ -186,6 +187,10 @@ internal object NativeCardManagementWire {
 
     const val SCHEME_CITIZEN = 1
     const val SCHEME_ORGANIZATIONAL = 2
+    const val SCHEME_ESTONIAN = 3
+
+    const val PIN2_CHANGE_NOT_REQUIRED = 0
+    const val PIN2_CHANGE_REQUIRED = 1
 
     const val ACTIVATION_SCHEME_UNKNOWN = 0
     const val ACTIVATION_SCHEME_PUK = 1
@@ -207,14 +212,15 @@ internal object NativeCardManagementWire {
     const val HEALTH_SCHEME_OFFSET = 7
     const val HEALTH_ACTIVATION_SCHEME_OFFSET = 8
     const val HEALTH_ACTIVATION_NEEDS_OFFSET = 9
-    const val HEALTH_REPLY_LENGTH = 10
-    const val HEALTH_PIN1_MIN_OFFSET = 10
-    const val HEALTH_PIN1_MAX_OFFSET = 11
-    const val HEALTH_PIN2_MIN_OFFSET = 12
-    const val HEALTH_PIN2_MAX_OFFSET = 13
-    const val HEALTH_PUK_MIN_OFFSET = 14
-    const val HEALTH_PUK_MAX_OFFSET = 15
-    const val HEALTH_REPLY_WITH_LENGTHS_LENGTH = 16
+    const val HEALTH_PIN2_CHANGE_REQUIRED_OFFSET = 10
+    const val HEALTH_REPLY_LENGTH = 11
+    const val HEALTH_PIN1_MIN_OFFSET = 11
+    const val HEALTH_PIN1_MAX_OFFSET = 12
+    const val HEALTH_PIN2_MIN_OFFSET = 13
+    const val HEALTH_PIN2_MAX_OFFSET = 14
+    const val HEALTH_PUK_MIN_OFFSET = 15
+    const val HEALTH_PUK_MAX_OFFSET = 16
+    const val HEALTH_REPLY_WITH_LENGTHS_LENGTH = 17
 
     const val OUTCOME_RETRIES_OFFSET = 1
     const val OUTCOME_MIN_RETRIES_LENGTH = 2
@@ -622,13 +628,22 @@ internal object NativeCardManagement {
                                     reply[NativeCardManagementWire.HEALTH_PUK_RETRIES_OFFSET].toInt(),
                                 )
                             val scheme =
-                                if (
-                                    reply[NativeCardManagementWire.HEALTH_SCHEME_OFFSET].toInt() ==
-                                    NativeCardManagementWire.SCHEME_ORGANIZATIONAL
-                                ) {
-                                    NativePinReferenceScheme.ORGANIZATIONAL
-                                } else {
-                                    NativePinReferenceScheme.CITIZEN
+                                when (reply[NativeCardManagementWire.HEALTH_SCHEME_OFFSET].toInt()) {
+                                    NativeCardManagementWire.SCHEME_CITIZEN -> {
+                                        NativePinReferenceScheme.CITIZEN
+                                    }
+
+                                    NativeCardManagementWire.SCHEME_ORGANIZATIONAL -> {
+                                        NativePinReferenceScheme.ORGANIZATIONAL
+                                    }
+
+                                    NativeCardManagementWire.SCHEME_ESTONIAN -> {
+                                        NativePinReferenceScheme.ESTONIAN
+                                    }
+
+                                    else -> {
+                                        return CardManagementResult.Failure(CardManagementFailure.BRIDGE_ERROR)
+                                    }
                                 }
                             val actScheme =
                                 decodeActivationScheme(
@@ -638,6 +653,15 @@ internal object NativeCardManagement {
                                 decodeActivationNeeds(
                                     reply[NativeCardManagementWire.HEALTH_ACTIVATION_NEEDS_OFFSET].toInt(),
                                 )
+                            val pin2RequiresChange =
+                                when (reply[NativeCardManagementWire.HEALTH_PIN2_CHANGE_REQUIRED_OFFSET].toInt()) {
+                                    NativeCardManagementWire.PIN2_CHANGE_NOT_REQUIRED -> false
+                                    NativeCardManagementWire.PIN2_CHANGE_REQUIRED -> true
+                                    else -> return CardManagementResult.Failure(CardManagementFailure.BRIDGE_ERROR)
+                                }
+                            if (pin2RequiresChange && scheme != NativePinReferenceScheme.ESTONIAN) {
+                                return CardManagementResult.Failure(CardManagementFailure.BRIDGE_ERROR)
+                            }
                             CardManagementResult.Success(
                                 CredentialHealth(
                                     pin1State = p1State,
@@ -646,6 +670,7 @@ internal object NativeCardManagement {
                                     scheme = scheme,
                                     activationScheme = actScheme,
                                     activationNeeds = needs,
+                                    pin2RequiresChangeBeforeSigning = pin2RequiresChange,
                                     pinLengths = decodePinLengths(reply),
                                 ),
                             )

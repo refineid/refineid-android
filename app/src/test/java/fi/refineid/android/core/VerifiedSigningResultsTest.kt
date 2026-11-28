@@ -390,6 +390,7 @@ class VerifiedSigningResultsTest {
                     NativeQualifiedSignFailure.CERTIFICATE_MISMATCH to QualifiedSignFailure.CERTIFICATE_MISMATCH,
                     NativeQualifiedSignFailure.KEY_PROFILE_MISMATCH to QualifiedSignFailure.KEY_PROFILE_MISMATCH,
                     NativeQualifiedSignFailure.SIGNING_REJECTED to QualifiedSignFailure.SIGNING_REJECTED,
+                    NativeQualifiedSignFailure.PIN2_CHANGE_REQUIRED to QualifiedSignFailure.PIN2_CHANGE_REQUIRED,
                     NativeQualifiedSignFailure.BRIDGE_ERROR to QualifiedSignFailure.BRIDGE_ERROR,
                 )
             for ((nativeFailure, expectedFailure) in expectedPairs) {

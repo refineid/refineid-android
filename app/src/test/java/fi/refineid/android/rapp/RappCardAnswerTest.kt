@@ -17,10 +17,7 @@ class RappCardAnswerTest {
     private companion object {
         const val FLOOR = RappCardAnswer.MINIMUM_REMAINING_ATTEMPTS
 
-        /** The attempts a wrong PIN at the floor leaves, below it. */
-        const val BELOW_FLOOR = 2
-
-        /** The last attempt the card allows. */
+        /** The last attempt the card allows, below the floor. */
         const val LAST_ATTEMPT = 1
 
         /** A blocked PIN's count. */
@@ -35,11 +32,12 @@ class RappCardAnswerTest {
         assertEquals(FLOOR, answer.attemptsLeft)
         val qualified = RappCardAnswer.of(QualifiedSignFailure.WRONG_PIN, FLOOR) as RappCardAnswer.WrongPin
         assertEquals(FLOOR, qualified.attemptsLeft)
+        assertEquals(FLOOR, RappCardAnswer.WrongPin.after(FLOOR)?.attemptsLeft)
     }
 
     @Test
     fun aWrongPinBelowTheFloorOrWithoutACountEndsAtTheFloor() {
-        for (remaining in listOf(BELOW_FLOOR, LAST_ATTEMPT, BLOCKED, null)) {
+        for (remaining in listOf(LAST_ATTEMPT, BLOCKED, null)) {
             assertEquals(
                 RappCardFailure.RETRY_FLOOR,
                 ends(RappCardAnswer.of(AuthenticationSignFailure.WRONG_PIN, remaining)),
@@ -49,9 +47,17 @@ class RappCardAnswerTest {
                 ends(RappCardAnswer.of(QualifiedSignFailure.WRONG_PIN, remaining)),
             )
         }
-        for (remaining in listOf(BELOW_FLOOR, LAST_ATTEMPT, BLOCKED)) {
+        for (remaining in listOf(LAST_ATTEMPT, BLOCKED)) {
             assertNull(RappCardAnswer.WrongPin.after(remaining))
         }
+    }
+
+    @Test
+    fun unchangedEstonianPin2MapsToPin2ChangeRequired() {
+        assertEquals(
+            RappCardFailure.PIN2_CHANGE_REQUIRED,
+            ends(RappCardAnswer.of(QualifiedSignFailure.PIN2_CHANGE_REQUIRED, null)),
+        )
     }
 
     @Test

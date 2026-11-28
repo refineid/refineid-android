@@ -55,6 +55,7 @@ internal enum class DocumentSigningStatus {
     CARD_READ_FAILED,
     WRONG_PIN,
     PIN_LOCKED,
+    PIN2_CHANGE_REQUIRED,
 
     /** Stopped for the reason a [DocumentSigningFailure] names. */
     FAILED,
@@ -318,6 +319,10 @@ private fun DocumentSigningStatusText(
                     stringResource(R.string.pin2_blocked)
                 }
 
+                DocumentSigningStatus.PIN2_CHANGE_REQUIRED -> {
+                    stringResource(R.string.pin2_change_required_before_signing)
+                }
+
                 DocumentSigningStatus.FAILED -> {
                     (failure ?: internalFailure(SigningFailureOutcome.NOT_SIGNED)).text(resources::getString) {
                         id,
@@ -333,10 +338,10 @@ private fun DocumentSigningStatusText(
             text = text,
             modifier = Modifier.testTag(UiAutomationIds.DOCUMENT_SIGNING_STATUS),
             color =
-                if (status == DocumentSigningStatus.SIGNED) {
-                    successStatusColor()
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                when (status) {
+                    DocumentSigningStatus.SIGNED -> successStatusColor()
+                    DocumentSigningStatus.PIN2_CHANGE_REQUIRED -> warningContainerColors().content
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
             style = MaterialTheme.typography.bodyMedium,
         )

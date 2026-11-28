@@ -21,7 +21,8 @@
 
 use refineid_apdu::{CardTransport, TransportOutcome};
 use refineid_auth::{
-    AuthError, FlooredCredential, PinOps, PinReferenceScheme, PinSlot, PinStatus, check_retry_floor,
+    AuthError, FlooredCredential, PinOps, PinReferenceScheme, PinSlot, PinStatus,
+    check_retry_floor_with_scheme,
 };
 
 /// Counter-safe PIN state, with unrecognised status words erased at this
@@ -84,7 +85,7 @@ pub(crate) fn pin_preflight_of(
     PinPreflight {
         scheme,
         state,
-        retry_floor_permits: check_retry_floor(credential, status).is_ok(),
+        retry_floor_permits: check_retry_floor_with_scheme(credential, status, scheme).is_ok(),
     }
 }
 
@@ -125,6 +126,7 @@ pub(crate) fn map_auth_error<E>(error: AuthError<E>) -> PinPreflightFailure {
         | AuthError::Command(_)
         | AuthError::RetryFloor(_)
         | AuthError::PinLength(_)
+        | AuthError::Pin2ChangeRequired
         | AuthError::UnsupportedSlot { .. } => PinPreflightFailure::Bridge,
     }
 }
@@ -157,19 +159,20 @@ mod tests {
     const CITIZEN_PIN2_COMMAND_INDEX: usize = 1;
     const ORGANIZATIONAL_PIN2_COMMAND_INDEX: usize = 2;
     const FALLBACK_PIN2_COMMAND_INDEX: usize = 3;
-    const SAFE_RETRIES: u8 = 3;
+    const SAFE_RETRIES: u8 = 2;
+    const THREE_RETRIES: u8 = 3;
     const PRISTINE_RETRIES: u8 = 5;
     const ONE_SPENT_RETRIES: u8 = 4;
-    const BELOW_FLOOR_RETRIES: u8 = 2;
     const LAST_RETRY: u8 = 1;
     const NO_RETRIES: u8 = 0;
-    const SERVED_RETRIES: [u8; 4] = [
+    const SERVED_RETRIES: [u8; 5] = [
         PRISTINE_RETRIES,
         ONE_SPENT_RETRIES,
+        THREE_RETRIES,
         SAFE_RETRIES,
         NO_RETRIES,
     ];
-    const REFUSED_RETRIES: [u8; 2] = [BELOW_FLOOR_RETRIES, LAST_RETRY];
+    const REFUSED_RETRIES: [u8; 1] = [LAST_RETRY];
 
     struct ScriptedTransport {
         responses: VecDeque<TransportOutcome>,
@@ -332,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn retry_floor_serves_five_four_three_zero_blocked_and_verified_for_both_slots() {
+    fn retry_floor_serves_five_four_three_two_zero_blocked_and_verified_for_both_slots() {
         let served = SERVED_RETRIES
             .into_iter()
             .map(|count| (remaining(count), PinState::Remaining(count)))
@@ -359,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn retry_floor_refuses_two_one_and_unreadable_for_both_slots() {
+    fn retry_floor_refuses_one_and_unreadable_for_both_slots() {
         let refused = REFUSED_RETRIES
             .into_iter()
             .map(|count| (remaining(count), PinState::Remaining(count)))
@@ -429,6 +432,54 @@ mod tests {
             PIN2_REFERENCE
         );
         assert_eq!(pin2_transport.credential_calls, 0);
+    }
+
+    #[test]
+    fn estonian_retry_floor_enforces_three_try_limit() {
+        const ABOVE_ESTONIAN_LIMIT: u8 = 4;
+        const ABOVE_FINEID_LIMIT: u8 = 6;
+        for (count, expected_permitted) in [
+            (NO_RETRIES, true),
+            (LAST_RETRY, false),
+            (SAFE_RETRIES, true),
+            (THREE_RETRIES, true),
+            (ABOVE_ESTONIAN_LIMIT, false),
+            (PRISTINE_RETRIES, false),
+            (ABOVE_FINEID_LIMIT, false),
+        ] {
+            let mut transport = ScriptedTransport::new(&[
+                StatusWord::ReferenceDataNotFound,
+                StatusWord::ReferenceDataNotFound,
+                remaining(count),
+            ]);
+            let preflight = probe_pin_preflight(&mut transport, PinSlot::Pin1)
+                .expect("Estonian PIN1 preflight");
+            assert_eq!(preflight.scheme, PinReferenceScheme::Estonian);
+            assert_eq!(preflight.state, PinState::Remaining(count));
+            assert_eq!(preflight.retry_floor_permits, expected_permitted);
+
+            let mut pin2_transport = ScriptedTransport::new(&[
+                StatusWord::ReferenceDataNotFound,
+                StatusWord::ReferenceDataNotFound,
+                remaining(THREE_RETRIES),
+                remaining(count),
+            ]);
+            let pin2_preflight = probe_pin_preflight(&mut pin2_transport, PinSlot::Pin2)
+                .expect("Estonian PIN2 preflight");
+            assert_eq!(pin2_preflight.scheme, PinReferenceScheme::Estonian);
+            assert_eq!(pin2_preflight.state, PinState::Remaining(count));
+            assert_eq!(pin2_preflight.retry_floor_permits, expected_permitted);
+        }
+
+        let mut citizen_five = ScriptedTransport::new(&[remaining(PRISTINE_RETRIES)]);
+        let citizen_five_preflight =
+            probe_pin_preflight(&mut citizen_five, PinSlot::Pin1).expect("Citizen 5 preflight");
+        assert!(citizen_five_preflight.retry_floor_permits);
+
+        let mut citizen_six = ScriptedTransport::new(&[remaining(ABOVE_FINEID_LIMIT)]);
+        let citizen_six_preflight =
+            probe_pin_preflight(&mut citizen_six, PinSlot::Pin1).expect("Citizen 6 preflight");
+        assert!(!citizen_six_preflight.retry_floor_permits);
     }
 
     #[test]

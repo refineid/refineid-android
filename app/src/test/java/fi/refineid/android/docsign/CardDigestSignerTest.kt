@@ -30,8 +30,8 @@ class CardDigestSignerTest {
         const val SIGNED_EVENT = "signed"
         const val SYNTHETIC_PIN2 = "135790"
         const val CORRECTED_PIN2 = "246802"
-        const val ATTEMPTS_AT_FLOOR = 3
-        const val ATTEMPTS_BELOW_FLOOR = 2
+        const val ATTEMPTS_AT_FLOOR = 2
+        const val ATTEMPTS_BELOW_FLOOR = 1
         const val NO_ANSWER_TIMEOUT_MS = 50L
         val CERTIFICATE_DER = "synthetic qualified certificate".encodeToByteArray()
         val DOCUMENT_NAMES = listOf("letter.pdf", "annex.pdf")
@@ -199,6 +199,21 @@ class CardDigestSignerTest {
         signer.signatureCertificate()
 
         assertThrows(CardSignRefusal.RetryFloor::class.java) { signer.sign(batch()) }
+        assertEquals(1, card.pins.size)
+    }
+
+    @Test
+    fun unchangedEstonianPin2RecordsPin2ChangeRequired() {
+        val card =
+            ScriptedCard(
+                certificate(),
+                listOf(Step.Fail(QualifiedSignFailure.PIN2_CHANGE_REQUIRED)),
+            )
+        val signer = CardDigestSigner(card, ScriptedEntry(listOf(SYNTHETIC_PIN2)))
+        signer.signatureCertificate()
+
+        assertThrows(CardSignRefusal.RetryFloor::class.java) { signer.sign(batch()) }
+        assertTrue(signer.pin2ChangeRequired)
         assertEquals(1, card.pins.size)
     }
 

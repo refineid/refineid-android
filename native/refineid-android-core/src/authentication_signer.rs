@@ -20,7 +20,7 @@
 //! reconstructed into the public core's non-clonable role type and consumed
 //! by exactly one credential command.
 //!
-//! The retry rule is core's, for every credential: refused at two or one tries
+//! The retry rule is core's, for every credential: refused at one try
 //! left or an unreadable counter, sent otherwise. At no tries left or blocked
 //! the VERIFY goes out and the card's own answer reaches the holder. The
 //! preflight resolves the numbering and finds a session already verified; the
@@ -104,7 +104,7 @@ impl Drop for AuthenticationSignature {
 pub(crate) enum AuthenticationSignFailure {
     /// The submitted PIN1 did not satisfy its local digit predicate.
     InvalidPin,
-    /// The retry floor refused: two or one tries left, or an unreadable counter.
+    /// The retry floor refused: one try left, or an unreadable counter.
     SafetyRefused,
     /// The card answered that PIN1 is blocked or became exhausted on this attempt.
     PinLocked,
@@ -383,7 +383,7 @@ mod tests {
     };
 
     const SAFE_RETRIES: u8 = 3;
-    const LOW_RETRIES: u8 = 2;
+    const LOW_RETRIES: u8 = 1;
     const NO_RETRIES: u8 = 0;
     /// The preflight's header-only VERIFY, or the one that resolves the
     /// numbering of a standalone verification.

@@ -43,6 +43,10 @@ pub(crate) const PIN_STATE_UNRECOGNISED: u8 = 5;
 
 pub(crate) const SCHEME_CITIZEN: u8 = 1;
 pub(crate) const SCHEME_ORGANIZATIONAL: u8 = 2;
+pub(crate) const SCHEME_ESTONIAN: u8 = 3;
+
+pub(crate) const PIN2_CHANGE_NOT_REQUIRED: u8 = 0;
+pub(crate) const PIN2_CHANGE_REQUIRED: u8 = 1;
 
 pub(crate) const ACTIVATION_SCHEME_UNKNOWN: u8 = 0;
 pub(crate) const ACTIVATION_SCHEME_PUK: u8 = 1;
@@ -67,7 +71,7 @@ pub(crate) const NO_RETRY_COUNT: u8 = 0xFF;
 
 /// Octets of a health reply without the PIN and PUK lengths.
 #[cfg(test)]
-const HEALTH_REPLY_LENGTH: usize = 10;
+const HEALTH_REPLY_LENGTH: usize = 11;
 
 /// Coarse failures of card management operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +99,7 @@ pub(crate) fn map_auth_error<E>(error: AuthError<E>) -> CardManagementFailure {
         AuthError::PinLength(_) => CardManagementFailure::InvalidCredential,
         AuthError::Outcome(TransportOutcome::Response(_))
         | AuthError::Command(_)
+        | AuthError::Pin2ChangeRequired
         | AuthError::UnsupportedSlot { .. } => CardManagementFailure::BridgeError,
     }
 }
@@ -265,7 +270,7 @@ pub(crate) fn encode_credential_health_reply(
             let scheme_byte = match report.pin_reference_scheme {
                 PinReferenceScheme::Citizen => SCHEME_CITIZEN,
                 PinReferenceScheme::Organizational => SCHEME_ORGANIZATIONAL,
-                PinReferenceScheme::Estonian => return vec![MANAGEMENT_TAG_BRIDGE_ERROR],
+                PinReferenceScheme::Estonian => SCHEME_ESTONIAN,
             };
             let act_scheme_byte = report
                 .activation_scheme
@@ -273,6 +278,11 @@ pub(crate) fn encode_credential_health_reply(
             let act_needs_byte = report
                 .activation_needs
                 .map_or(ACTIVATION_NEEDS_NONE, activation_needs_byte);
+            let pin2_change_required_byte = if report.pin2_requires_change_before_signing {
+                PIN2_CHANGE_REQUIRED
+            } else {
+                PIN2_CHANGE_NOT_REQUIRED
+            };
             let mut reply = vec![
                 MANAGEMENT_TAG_SUCCEEDED,
                 p1_state,
@@ -284,6 +294,7 @@ pub(crate) fn encode_credential_health_reply(
                 scheme_byte,
                 act_scheme_byte,
                 act_needs_byte,
+                pin2_change_required_byte,
             ];
             if let Some(lengths) = lengths {
                 reply.extend_from_slice(&encode_credential_lengths(lengths.pin1()));
@@ -479,8 +490,7 @@ mod tests {
     const SYNTHETIC_NEW_PIN2: &[u8] = b"246802";
     const SYNTHETIC_PUK: &[u8] = b"97531864";
     const SYNTHETIC_PRESET_ACTIVATION_PIN: &[u8] = b"1357902";
-    const SERVED_RETRIES: u8 = 3;
-    const BELOW_FLOOR_RETRIES: u8 = 2;
+    const SERVED_RETRIES: u8 = 2;
     const LAST_RETRY: u8 = 1;
     const NO_RETRIES: u8 = 0;
     /// Offset of the instruction byte in a command's wire bytes.
@@ -623,12 +633,8 @@ mod tests {
     }
 
     /// Counter answers the floor refuses a change at.
-    fn refused_statuses() -> [StatusWord; 3] {
-        [
-            remaining(BELOW_FLOOR_RETRIES),
-            remaining(LAST_RETRY),
-            StatusWord::AuthenticationFailed,
-        ]
+    fn refused_statuses() -> [StatusWord; 2] {
+        [remaining(LAST_RETRY), StatusWord::AuthenticationFailed]
     }
 
     /// Counter answers at which the card answers a change for itself.
@@ -751,10 +757,10 @@ mod tests {
     }
 
     /// PUK counter answers the floor refuses under either numbering:
-    /// the last two tries. An exhausted or blocked PUK is not refused
+    /// the last try. An exhausted or blocked PUK is not refused
     /// here; the card answers for itself and spends nothing.
-    fn refused_puk_counters() -> [StatusWord; 2] {
-        [remaining(BELOW_FLOOR_RETRIES), remaining(LAST_RETRY)]
+    fn refused_puk_counters() -> [StatusWord; 1] {
+        [remaining(LAST_RETRY)]
     }
 
     /// PUK counter answers the floor serves under either numbering: at
@@ -956,7 +962,7 @@ mod tests {
 
     #[test]
     fn preset_activation_is_refused_below_the_pin_retry_floor_without_presenting_it() {
-        for low_probe in [remaining(BELOW_FLOOR_RETRIES), remaining(LAST_RETRY)] {
+        for low_probe in [remaining(LAST_RETRY)] {
             for other_probe in [
                 remaining(SERVED_RETRIES),
                 remaining(NO_RETRIES),
@@ -1090,9 +1096,9 @@ mod tests {
 
     #[test]
     fn a_retry_floor_refusal_maps_to_the_safety_refusal() {
-        let two_left = PinRetries::from_nibble(BELOW_FLOOR_RETRIES).expect("2 fits nibble");
-        let refusal = check_retry_floor(FlooredCredential::Puk, PinStatus::Remaining(two_left))
-            .expect_err("a PUK at two tries left is refused");
+        let one_left = PinRetries::from_nibble(LAST_RETRY).expect("1 fits nibble");
+        let refusal = check_retry_floor(FlooredCredential::Puk, PinStatus::Remaining(one_left))
+            .expect_err("a PUK at one try left is refused");
         assert_eq!(
             map_auth_error::<&str>(AuthError::RetryFloor(refusal)),
             CardManagementFailure::SafetyRefused
@@ -1112,6 +1118,7 @@ mod tests {
                 pin1: true,
                 pin2: true,
             }),
+            pin2_requires_change_before_signing: false,
         };
         let encoded = encode_credential_health_reply(Ok(CredentialHealthAnswer {
             report,
@@ -1124,6 +1131,7 @@ mod tests {
         assert_eq!(encoded[7], SCHEME_CITIZEN);
         assert_eq!(encoded[8], ACTIVATION_SCHEME_PRESET);
         assert_eq!(encoded[9], ACTIVATION_NEEDS_BOTH);
+        assert_eq!(encoded[10], PIN2_CHANGE_NOT_REQUIRED);
 
         let encoded = encode_credential_health_reply(Ok(CredentialHealthAnswer {
             report,
@@ -1143,18 +1151,28 @@ mod tests {
         );
         let mut estonian_report = report;
         estonian_report.pin_reference_scheme = PinReferenceScheme::Estonian;
-        assert_eq!(
-            encode_credential_health_reply(Ok(CredentialHealthAnswer {
-                report: estonian_report,
-                lengths: None,
-            })),
-            vec![MANAGEMENT_TAG_BRIDGE_ERROR]
-        );
+        estonian_report.activation_scheme = None;
+        estonian_report.activation_needs = None;
+        estonian_report.pin2_requires_change_before_signing = true;
+        let estonian_encoded = encode_credential_health_reply(Ok(CredentialHealthAnswer {
+            report: estonian_report,
+            lengths: None,
+        }));
+        assert_eq!(estonian_encoded.len(), HEALTH_REPLY_LENGTH);
+        assert_eq!(estonian_encoded[0], MANAGEMENT_TAG_SUCCEEDED);
+        assert_eq!(estonian_encoded[7], SCHEME_ESTONIAN);
+        assert_eq!(estonian_encoded[8], ACTIVATION_SCHEME_UNKNOWN);
+        assert_eq!(estonian_encoded[9], ACTIVATION_NEEDS_NONE);
+        assert_eq!(estonian_encoded[10], PIN2_CHANGE_REQUIRED);
         assert_eq!(
             map_auth_error::<&str>(AuthError::UnsupportedSlot {
                 scheme: PinReferenceScheme::Estonian,
                 slot: refineid_auth::PinSlot::Pin2,
             }),
+            CardManagementFailure::BridgeError
+        );
+        assert_eq!(
+            map_auth_error::<&str>(AuthError::Pin2ChangeRequired),
             CardManagementFailure::BridgeError
         );
     }

@@ -15,7 +15,7 @@
     <string name="signing_cause_card_not_ready">allekirjoitukseen valmista korttia ei ole</string>
     <string name="signing_cause_card_unreachable">korttiin ei saatu yhteyttä</string>
     <string name="signing_cause_card_connection_lost">yhteys korttiin katkesi</string>
-    <string name="signing_cause_pin2_low_attempts">allekirjoitustunnusluvulla&#160;2 on kaksi yritystä tai vähemmän jäljellä, joten RefineID ei käyttänyt sitä</string>
+    <string name="signing_cause_pin2_low_attempts">allekirjoitustunnusluvulla&#160;2 on yksi yritys jäljellä, joten RefineID ei käyttänyt sitä</string>
     <string name="signing_cause_pin2_invalid_form">syötetty allekirjoitustunnusluku&#160;2 ei ole muodoltaan kelvollinen</string>
     <string name="signing_cause_pin2_verification_rejected">kortti ei hyväksynyt allekirjoitustunnusluvun&#160;2 tarkistusta</string>
     <string name="signing_cause_certificate_unreadable">kortin allekirjoitusvarmennetta ei voitu lukea</string>

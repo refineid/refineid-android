@@ -660,13 +660,13 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "refineid-ber"
-version = "26.11.24"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#c1f7939b3471baf4d7008f1f9abe6cc3eceac620"
+version = "26.11.28"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#103a669fc2285cca758dcdbb0fcb794189efd248"
 
 [[package]]
 name = "refineid-cms"
-version = "26.11.24"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#c1f7939b3471baf4d7008f1f9abe6cc3eceac620"
+version = "26.11.28"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#103a669fc2285cca758dcdbb0fcb794189efd248"
 dependencies = [
  "base64ct",
  "const-oid",
@@ -684,8 +684,8 @@ dependencies = [
 
 [[package]]
 name = "refineid-digest"
-version = "26.11.24"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#c1f7939b3471baf4d7008f1f9abe6cc3eceac620"
+version = "26.11.28"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#103a669fc2285cca758dcdbb0fcb794189efd248"
 dependencies = [
  "md-5",
  "sha1",
@@ -694,8 +694,8 @@ dependencies = [
 
 [[package]]
 name = "refineid-doc-sign"
-version = "26.11.24"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#c1f7939b3471baf4d7008f1f9abe6cc3eceac620"
+version = "26.11.28"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#103a669fc2285cca758dcdbb0fcb794189efd248"
 dependencies = [
  "base64ct",
  "const-oid",
@@ -726,8 +726,8 @@ dependencies = [
 
 [[package]]
 name = "refineid-remote"
-version = "26.11.24"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#c1f7939b3471baf4d7008f1f9abe6cc3eceac620"
+version = "26.11.28"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#103a669fc2285cca758dcdbb0fcb794189efd248"
 dependencies = [
  "refineid-digest",
 ]
