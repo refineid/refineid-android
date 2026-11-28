@@ -242,6 +242,12 @@ pub(crate) fn read_authentication_certificate_contact<T: CardTransport>(
     read_authentication_certificate_with_discovery(transport, true)
 }
 
+/// Read the authentication certificate (`EF.4331` on FINEID, falling back to
+/// ISO/IEC 7816-15 discovery under `PKCS15_AID` for EstEID 2025).
+///
+/// EstEID 2025 authentication signing uses the scheme-aware key under
+/// `PKCS15_AID`, so only the validated certificate is returned here; qualified
+/// signing threads the discovered key reference and optional QSCD AID instead.
 fn read_authentication_certificate_with_discovery<T: CardTransport>(
     transport: &mut T,
     allow_ef_dir_fallback: bool,
@@ -254,18 +260,20 @@ fn read_authentication_certificate_with_discovery<T: CardTransport>(
             let profile = match transport.discover_authentication_profile(&standard_aid) {
                 Ok(profile) => profile,
                 Err(discover_err) if allow_ef_dir_fallback && is_slot_absent(&discover_err) => {
-                    transport
-                        .discover_estonian_authentication_profile()
-                        .map_err(map_pkcs15_error)?
+                    match transport.discover_estonian_authentication_profile() {
+                        Ok(profile) => profile,
+                        Err(err) => {
+                            let _ = transport.select_pkcs15_application();
+                            return Err(map_pkcs15_error(err));
+                        }
+                    }
                 }
                 Err(discover_err) => return Err(map_pkcs15_error(discover_err)),
             };
-            let certificate = transport
-                .read_certificate_at(profile.auth_cert_path())
-                .map_err(map_pkcs15_error)?;
-            transport
-                .select_pkcs15_application()
-                .map_err(map_pkcs15_error)?;
+            let certificate_result = transport.read_certificate_at(profile.auth_cert_path());
+            let reselect_result = transport.select_pkcs15_application();
+            let certificate = certificate_result.map_err(map_pkcs15_error)?;
+            reselect_result.map_err(map_pkcs15_error)?;
             validate_certificate(UnvalidatedCertificate::new(certificate.as_bytes().to_vec()))
         }
         Err(error) => Err(map_pkcs15_error(error)),
@@ -307,18 +315,20 @@ pub(crate) fn read_qualified_certificate_with_discovery<T: CardTransport>(
             let profile = match transport.discover_qualified_signature_profile(&standard_aid) {
                 Ok(profile) => profile,
                 Err(discover_err) if allow_ef_dir_fallback && is_slot_absent(&discover_err) => {
-                    transport
-                        .discover_estonian_qualified_signature_profile()
-                        .map_err(map_pkcs15_error)?
+                    match transport.discover_estonian_qualified_signature_profile() {
+                        Ok(profile) => profile,
+                        Err(err) => {
+                            let _ = transport.select_pkcs15_application();
+                            return Err(map_pkcs15_error(err));
+                        }
+                    }
                 }
                 Err(discover_err) => return Err(map_pkcs15_error(discover_err)),
             };
-            let certificate = transport
-                .read_certificate_at(profile.sign_cert_path())
-                .map_err(map_pkcs15_error)?;
-            transport
-                .select_pkcs15_application()
-                .map_err(map_pkcs15_error)?;
+            let certificate_result = transport.read_certificate_at(profile.sign_cert_path());
+            let reselect_result = transport.select_pkcs15_application();
+            let certificate = certificate_result.map_err(map_pkcs15_error)?;
+            reselect_result.map_err(map_pkcs15_error)?;
             let application_aid = (profile.application_aid().as_bytes() != PKCS15_AID)
                 .then(|| profile.application_aid().clone());
             Ok(DiscoveredQualifiedCert {

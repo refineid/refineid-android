@@ -32,6 +32,7 @@ class RappCardAnswerTest {
         assertEquals(FLOOR, answer.attemptsLeft)
         val qualified = RappCardAnswer.of(QualifiedSignFailure.WRONG_PIN, FLOOR) as RappCardAnswer.WrongPin
         assertEquals(FLOOR, qualified.attemptsLeft)
+        assertEquals(FLOOR, RappCardAnswer.WrongPin.after(FLOOR)?.attemptsLeft)
     }
 
     @Test

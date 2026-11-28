@@ -403,6 +403,9 @@ internal class DocumentSigningHarnessSession(
                                 pin2ChangeDetected.set(true)
                             }
                         }
+                    if (pin2ChangeDetected.get()) {
+                        onPin2ChangeRequired()
+                    }
                     offerSave(outputs)
                 } catch (cancelled: CancellationException) {
                     throw cancelled

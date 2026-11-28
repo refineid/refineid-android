@@ -200,18 +200,28 @@ where
 
     let scheme = SignScheme::from(preflight.scheme);
     let key = if preflight.scheme == PinReferenceScheme::Estonian {
-        if let Some(aid) = discovered.application_aid.as_ref() {
+        let selected_custom_aid = if let Some(aid) = discovered.application_aid.as_ref() {
             transport
                 .select_application(aid)
                 .map_err(map_directory_error)?;
-        }
-        match discovered.key_reference {
-            Some(key_reference) => transport
-                .unlock_qualified_key_with_reference(scheme, key_reference, pin)
-                .map_err(map_unlock_error)?,
-            None => transport
-                .unlock_qualified_key(scheme, pin)
-                .map_err(map_unlock_error)?,
+            true
+        } else {
+            false
+        };
+        let unlock_result = match discovered.key_reference {
+            Some(key_reference) => {
+                transport.unlock_qualified_key_with_reference(scheme, key_reference, pin)
+            }
+            None => transport.unlock_qualified_key(scheme, pin),
+        };
+        match unlock_result {
+            Ok(key) => key,
+            Err(error) => {
+                if selected_custom_aid {
+                    let _ = transport.select_pkcs15_application();
+                }
+                return Err(map_unlock_error(error));
+            }
         }
     } else {
         transport
@@ -920,5 +930,45 @@ mod tests {
             Err(QualifiedSignFailure::Pin2ChangeRequired)
         ));
         assert_eq!(transport.credential_calls, 0);
+        const CLA_ISO: u8 = 0x00;
+        const INS_GET_DATA: u8 = 0xCB;
+        const P1_PIN_INFO: u8 = 0x00;
+        const P2_PIN_INFO: u8 = 0xFF;
+        const LC_PIN2_QUERY: u8 = 0x05;
+        const TAG_CRT_AT: u8 = 0xA0;
+        const LEN_CRT_AT: u8 = 0x03;
+        const TAG_PIN_REF: u8 = 0x83;
+        const LEN_PIN_REF: u8 = 0x01;
+        const PIN2_REF_ESTONIAN: u8 = 0x82;
+        const LE_ANY: u8 = 0x00;
+        const EXPECTED_GET_DATA: [u8; 11] = [
+            CLA_ISO,
+            INS_GET_DATA,
+            P1_PIN_INFO,
+            P2_PIN_INFO,
+            LC_PIN2_QUERY,
+            TAG_CRT_AT,
+            LEN_CRT_AT,
+            TAG_PIN_REF,
+            LEN_PIN_REF,
+            PIN2_REF_ESTONIAN,
+            LE_ANY,
+        ];
+        const EXPECTED_PUBLIC_CALLS: usize = 6;
+        const PIN2_FLOOR_PROBE_INDEX: usize = 4;
+        const GET_DATA_INDEX: usize = 5;
+        assert_eq!(transport.public_commands.len(), EXPECTED_PUBLIC_CALLS);
+        assert_eq!(
+            transport.public_commands[PIN2_FLOOR_PROBE_INDEX].get(INSTRUCTION_OFFSET),
+            Some(&VERIFY_INSTRUCTION)
+        );
+        assert_eq!(
+            transport.public_commands[PIN2_FLOOR_PROBE_INDEX].get(REFERENCE_OFFSET),
+            Some(&PIN2_REF_ESTONIAN)
+        );
+        assert_eq!(
+            transport.public_commands[GET_DATA_INDEX].as_slice(),
+            &EXPECTED_GET_DATA
+        );
     }
 }

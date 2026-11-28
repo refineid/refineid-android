@@ -95,6 +95,9 @@ internal class NativeCardManagementTest {
                 "PIN_STATE_UNRECOGNISED" to NativeCardManagementWire.PIN_STATE_UNRECOGNISED,
                 "SCHEME_CITIZEN" to NativeCardManagementWire.SCHEME_CITIZEN,
                 "SCHEME_ORGANIZATIONAL" to NativeCardManagementWire.SCHEME_ORGANIZATIONAL,
+                "SCHEME_ESTONIAN" to NativeCardManagementWire.SCHEME_ESTONIAN,
+                "PIN2_CHANGE_NOT_REQUIRED" to NativeCardManagementWire.PIN2_CHANGE_NOT_REQUIRED,
+                "PIN2_CHANGE_REQUIRED" to NativeCardManagementWire.PIN2_CHANGE_REQUIRED,
                 "ACTIVATION_SCHEME_UNKNOWN" to NativeCardManagementWire.ACTIVATION_SCHEME_UNKNOWN,
                 "ACTIVATION_SCHEME_PUK" to NativeCardManagementWire.ACTIVATION_SCHEME_PUK,
                 "ACTIVATION_SCHEME_PRESET" to NativeCardManagementWire.ACTIVATION_SCHEME_PRESET,
@@ -441,6 +444,11 @@ internal class NativeCardManagementTest {
                 ByteArray(NativeCardManagementWire.HEALTH_REPLY_LENGTH + SINGLE_EXTRA_BYTE) {
                     NativeCardManagementWire.MANAGEMENT_TAG_SUCCEEDED.toByte()
                 },
+                invalidHealthReply(scheme = INVALID_SCHEME_ZERO),
+                invalidHealthReply(scheme = INVALID_SCHEME_FOUR),
+                invalidHealthReply(scheme = INVALID_OCTET),
+                invalidHealthReply(pin2ChangeRequired = INVALID_PIN2_CHANGE_TWO),
+                invalidHealthReply(pin2ChangeRequired = INVALID_OCTET),
             )
         malformed.forEach { reply ->
             assertEquals(
@@ -519,6 +527,24 @@ internal class NativeCardManagementTest {
         assertZeroed(truncatedActivation)
     }
 
+    private fun invalidHealthReply(
+        scheme: Int = NativeCardManagementWire.SCHEME_ESTONIAN,
+        pin2ChangeRequired: Int = NativeCardManagementWire.PIN2_CHANGE_NOT_REQUIRED,
+    ): ByteArray =
+        byteArrayOf(
+            NativeCardManagementWire.MANAGEMENT_TAG_SUCCEEDED.toByte(),
+            NativeCardManagementWire.PIN_STATE_REMAINING.toByte(),
+            SYNTHETIC_PIN1_RETRIES.toByte(),
+            NativeCardManagementWire.PIN_STATE_REMAINING.toByte(),
+            SYNTHETIC_PIN1_RETRIES.toByte(),
+            NativeCardManagementWire.PIN_STATE_REMAINING.toByte(),
+            SYNTHETIC_PIN1_RETRIES.toByte(),
+            scheme.toByte(),
+            NativeCardManagementWire.ACTIVATION_SCHEME_UNKNOWN.toByte(),
+            NativeCardManagementWire.ACTIVATION_NEEDS_NONE.toByte(),
+            pin2ChangeRequired.toByte(),
+        )
+
     private fun secretBytes(length: Int): ByteArray = ByteArray(length) { SYNTHETIC_SECRET_MARKER }
 
     private fun assertZeroed(vararg arrays: ByteArray) {
@@ -581,5 +607,9 @@ internal class NativeCardManagementTest {
         const val REGEX_VALUE_GROUP = 2
         const val HEX_PREFIX = "0x"
         const val HEX_RADIX = 16
+        const val INVALID_SCHEME_ZERO = 0
+        const val INVALID_SCHEME_FOUR = 4
+        const val INVALID_PIN2_CHANGE_TWO = 2
+        const val INVALID_OCTET = 0xFF
     }
 }

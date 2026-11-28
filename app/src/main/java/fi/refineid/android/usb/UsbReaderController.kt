@@ -1168,4 +1168,5 @@ private fun UsbReaderSnapshot.withoutAuthentication(status: ReaderConnectionStat
         cardDetails = null,
         availableReaders = emptyList(),
         authenticationStatus = AuthenticationStatus.IDLE,
+        pin2RequiresChangeBeforeSigning = false,
     )

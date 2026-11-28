@@ -88,7 +88,6 @@ import fi.refineid.android.core.AuthenticationPinCache
 import fi.refineid.android.core.AuthenticationPurpose
 import fi.refineid.android.core.CanSessionStore
 import fi.refineid.android.core.CanSubmission
-import fi.refineid.android.core.CredentialHealth
 import fi.refineid.android.core.NfcCardKind
 import fi.refineid.android.core.Pin1Submission
 import fi.refineid.android.core.QualifiedCardService
@@ -156,9 +155,8 @@ internal fun MainScreen(
     rappInbox: RappAuthorizationInbox? = null,
     remoteCardModel: fi.refineid.android.rapp.RemoteCardModel? = null,
     onPin1Changed: () -> Unit = {},
-    onPin2Changed: () -> Unit = {},
-    onPin2ChangeRequired: () -> Unit = {},
-    onHealthUpdated: (CredentialHealth) -> Unit = {},
+    onUsbPin2RequiresChange: (Boolean) -> Unit = {},
+    onNfcPin2RequiresChange: (Boolean) -> Unit = {},
     rappRole: RappDeviceRole = RappDeviceRole.CUSTODIAN,
 ) {
     val preparationState = authenticationPreparation?.state?.collectAsState()?.value
@@ -615,7 +613,13 @@ internal fun MainScreen(
                         },
                     timestampAuthorityRepository = timestampAuthorityRepository,
                     onComplete = { destination = MainDestination.HOME },
-                    onPin2ChangeRequired = onPin2ChangeRequired,
+                    onPin2ChangeRequired = {
+                        when (effectiveTransport) {
+                            SigningTransport.USB -> onUsbPin2RequiresChange(true)
+                            SigningTransport.NFC -> onNfcPin2RequiresChange(true)
+                            null -> Unit
+                        }
+                    },
                 )
             }
         }
@@ -713,8 +717,20 @@ internal fun MainScreen(
                     activationRequired = isActivationRequired,
                     pinCache = pinCache,
                     onPin1Changed = onPin1Changed,
-                    onPin2Changed = onPin2Changed,
-                    onHealthUpdated = onHealthUpdated,
+                    onPin2Changed = {
+                        if (usbCardReady || usbActivationRequired) {
+                            onUsbPin2RequiresChange(false)
+                        } else {
+                            onNfcPin2RequiresChange(false)
+                        }
+                    },
+                    onHealthUpdated = { health ->
+                        if (usbCardReady || usbActivationRequired) {
+                            onUsbPin2RequiresChange(health.pin2RequiresChangeBeforeSigning)
+                        } else {
+                            onNfcPin2RequiresChange(health.pin2RequiresChangeBeforeSigning)
+                        }
+                    },
                     onActivationSucceeded = {
                         destination = MainDestination.HOME
                     },

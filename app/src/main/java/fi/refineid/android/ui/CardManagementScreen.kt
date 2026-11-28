@@ -215,15 +215,15 @@ internal fun CardManagementScreen(
     val pin2Attempts = health?.pin2State?.let { getAttempts(it, retryLimit) }
     val pukAttempts = health?.pukState?.let { getAttempts(it, retryLimit) }
 
-    val pukLocked = isLocked(health?.pukState)
+    val pukLocked = isLocked(health?.pukState, retryLimit)
     val pukLow = isLowAttempts(pukAttempts)
     val pukWarning = isWarningAttempts(pukAttempts, retryLimit)
 
-    val pin1Locked = isLocked(health?.pin1State)
+    val pin1Locked = isLocked(health?.pin1State, retryLimit)
     val pin1Low = isLowAttempts(pin1Attempts)
     val pin1Warning = isWarningAttempts(pin1Attempts, retryLimit)
 
-    val pin2Locked = isLocked(health?.pin2State)
+    val pin2Locked = isLocked(health?.pin2State, retryLimit)
     val pin2Low = isLowAttempts(pin2Attempts)
     val pin2Warning = isWarningAttempts(pin2Attempts, retryLimit)
 
@@ -783,8 +783,13 @@ private fun isWarningAttempts(
     retryLimit: Int = FINEID_PIN_TRY_LIMIT,
 ): Boolean = attempts != null && attempts in 2 until retryLimit
 
-private fun isLocked(state: Any?): Boolean =
-    state is NativePin1State.Locked || state is NativePin2State.Locked || (state?.let { getAttempts(it) } == 0)
+private fun isLocked(
+    state: Any?,
+    retryLimit: Int = FINEID_PIN_TRY_LIMIT,
+): Boolean =
+    state is NativePin1State.Locked ||
+        state is NativePin2State.Locked ||
+        (state?.let { getAttempts(it, retryLimit) } == 0)
 
 @Composable
 private fun GuidanceBanner(
