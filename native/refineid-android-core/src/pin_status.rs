@@ -457,6 +457,18 @@ mod tests {
             assert_eq!(preflight.scheme, PinReferenceScheme::Estonian);
             assert_eq!(preflight.state, PinState::Remaining(count));
             assert_eq!(preflight.retry_floor_permits, expected_permitted);
+
+            let mut pin2_transport = ScriptedTransport::new(&[
+                StatusWord::ReferenceDataNotFound,
+                StatusWord::ReferenceDataNotFound,
+                remaining(THREE_RETRIES),
+                remaining(count),
+            ]);
+            let pin2_preflight = probe_pin_preflight(&mut pin2_transport, PinSlot::Pin2)
+                .expect("Estonian PIN2 preflight");
+            assert_eq!(pin2_preflight.scheme, PinReferenceScheme::Estonian);
+            assert_eq!(pin2_preflight.state, PinState::Remaining(count));
+            assert_eq!(pin2_preflight.retry_floor_permits, expected_permitted);
         }
 
         let mut citizen_five = ScriptedTransport::new(&[remaining(PRISTINE_RETRIES)]);

@@ -1002,19 +1002,23 @@ mod tests {
 
     #[test]
     fn estonian_alternate_aid_selects_qscd_aid_when_initial_pin2_absent_and_restores_pkcs15() {
+        // Distinct EstEID 2025 QSCD AID (must differ from standard PKCS15_AID).
         const QSCD_AID: &[u8] = &[
-            0xA0, 0x00, 0x00, 0x00, 0x63, 0x50, 0x4B, 0x43, 0x53, 0x2D, 0x31, 0x35,
+            0xA0, 0x00, 0x00, 0x00, 0x77, 0x01, 0x08, 0x00, 0x07, 0x00, 0x00, 0xFE, 0x00, 0x00,
+            0x01, 0x00,
         ];
+        const QSCD_SELECT_INDEX: usize = 4;
         const TAG_PIN_CHANGED_HI: u8 = 0xDF;
         const TAG_PIN_CHANGED_LO: u8 = 0x2F;
         const PIN_CHANGED_LEN: u8 = 0x01;
         const PIN_UNCHANGED: u8 = 0x00;
         const PIN_CHANGED: u8 = 0x01;
+        assert_ne!(QSCD_AID, refineid_pkcs15::PKCS15_AID);
 
         // 1. Unchanged PIN 2 in alternate QSCD AID refuses before VERIFY and restores PKCS15_AID.
         let mut unchanged_transport = ScriptedTransport::new(
             vec![
-                // Scheme resolution: Citizen 6A88, Org 6A88, Estonian PIN 1 63C3
+                // Scheme resolution: Citizen 6A88, Org 6A88, Estonian PIN 1 63C2
                 response(StatusWord::ReferenceDataNotFound, Vec::new()),
                 response(StatusWord::ReferenceDataNotFound, Vec::new()),
                 response(status(SAFE_RETRIES), Vec::new()),
@@ -1054,12 +1058,7 @@ mod tests {
             Err(QualifiedSignFailure::Pin2ChangeRequired)
         ));
         assert_eq!(unchanged_transport.credential_calls, 0);
-        assert!(
-            unchanged_transport
-                .public_commands
-                .iter()
-                .any(|cmd| cmd.ends_with(QSCD_AID))
-        );
+        assert!(unchanged_transport.public_commands[QSCD_SELECT_INDEX].ends_with(QSCD_AID));
         assert!(
             unchanged_transport
                 .public_commands
@@ -1115,8 +1114,80 @@ mod tests {
         .expect("changed Estonian PIN 2 signs in QSCD AID");
         assert_eq!(signature.bytes.len(), ECDSA_P384_SIG_BYTES);
         assert_eq!(changed_transport.credential_calls, 1);
+        assert!(changed_transport.public_commands[QSCD_SELECT_INDEX].ends_with(QSCD_AID));
         assert!(
             changed_transport
+                .public_commands
+                .last()
+                .expect("restore select sent")
+                .ends_with(refineid_pkcs15::PKCS15_AID)
+        );
+
+        // 3. Initial Remaining(1) in PKCS15_AID refuses immediately before cert discovery.
+        let mut initial_low_transport = ScriptedTransport::new(
+            vec![
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                response(status(SAFE_RETRIES), Vec::new()),
+                response(status(LOW_RETRIES), Vec::new()),
+            ],
+            StatusWord::Success,
+            CardKeyProfile::EcdsaP384,
+        );
+        initial_low_transport.discovered_aid =
+            Some(refineid_apdu::Aid::from_slice(QSCD_AID).expect("valid QSCD AID"));
+        let initial_low = qualified_sign(
+            &mut initial_low_transport,
+            QualifiedSigningAlgorithm::EcdsaP384Sha384,
+            SYNTHETIC_PIN2.to_vec(),
+            QualifiedSigningInput::Message(SYNTHETIC_CONTENT),
+            SYNTHETIC_CERTIFICATE,
+        );
+        assert!(matches!(
+            initial_low,
+            Err(QualifiedSignFailure::SafetyRefused)
+        ));
+        assert_eq!(initial_low_transport.certificate_reads, 0);
+        assert_eq!(initial_low_transport.credential_calls, 0);
+        assert!(
+            !initial_low_transport
+                .public_commands
+                .iter()
+                .any(|cmd| cmd.ends_with(QSCD_AID))
+        );
+
+        // 4. Absent PIN 2 in PKCS15_AID followed by Remaining(1) inside QSCD_AID refuses
+        // with SafetyRefused, zero credentials, and restores PKCS15_AID.
+        let mut qscd_low_transport = ScriptedTransport::new(
+            vec![
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                response(status(SAFE_RETRIES), Vec::new()),
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                // SELECT QSCD_AID
+                response(StatusWord::Success, Vec::new()),
+                // Inside QSCD_AID: PIN 2 has 1 remaining try -> SafetyRefused
+                response(status(LOW_RETRIES), Vec::new()),
+                // Restore PKCS15_AID
+                response(StatusWord::Success, Vec::new()),
+            ],
+            StatusWord::Success,
+            CardKeyProfile::EcdsaP384,
+        );
+        qscd_low_transport.discovered_aid =
+            Some(refineid_apdu::Aid::from_slice(QSCD_AID).expect("valid QSCD AID"));
+        let qscd_low = qualified_sign(
+            &mut qscd_low_transport,
+            QualifiedSigningAlgorithm::EcdsaP384Sha384,
+            SYNTHETIC_PIN2.to_vec(),
+            QualifiedSigningInput::Message(SYNTHETIC_CONTENT),
+            SYNTHETIC_CERTIFICATE,
+        );
+        assert!(matches!(qscd_low, Err(QualifiedSignFailure::SafetyRefused)));
+        assert_eq!(qscd_low_transport.credential_calls, 0);
+        assert!(qscd_low_transport.public_commands[QSCD_SELECT_INDEX].ends_with(QSCD_AID));
+        assert!(
+            qscd_low_transport
                 .public_commands
                 .last()
                 .expect("restore select sent")

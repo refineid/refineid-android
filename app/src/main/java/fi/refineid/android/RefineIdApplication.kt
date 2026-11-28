@@ -265,14 +265,26 @@ class RefineIdApplication : Application() {
             pinCache = authenticationPinCache,
             primedCanStore = primedStore,
             onAuthenticationVerified = ::retainAuthenticationPin,
-            onPin2ChangeRequired = { service ->
+            capturePin2ChangeRequired = { service ->
                 when {
                     service === readerController.qualifiedCardService -> {
-                        readerController.setPin2RequiresChangeBeforeSigning(true)
+                        val generation = readerController.authenticationSessionGeneration
+                        val notify: () -> Unit = {
+                            readerController.setPin2RequiresChangeBeforeSigning(true, generation)
+                        }
+                        notify
                     }
 
                     service === nfcReaderController.qualifiedCardService -> {
-                        nfcReaderController.setPin2RequiresChangeBeforeSigning(true)
+                        val generation = nfcReaderController.sessionGeneration
+                        val notify: () -> Unit = {
+                            nfcReaderController.setPin2RequiresChangeBeforeSigning(true, generation)
+                        }
+                        notify
+                    }
+
+                    else -> {
+                        {}
                     }
                 }
             },

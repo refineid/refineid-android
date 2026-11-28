@@ -420,11 +420,14 @@ internal class DocumentSigningHarnessSession(
                     AppTrace.documentSigningFailed(RUNTIME_FAILURE)
                     fail(internalFailure(SigningFailureOutcome.NOT_SIGNED))
                 } finally {
-                    if (pin2ChangeDetected.get()) {
-                        notifyPin2ChangeRequired()
+                    try {
+                        if (pin2ChangeDetected.get()) {
+                            notifyPin2ChangeRequired()
+                        }
+                    } finally {
+                        entry.close()
+                        tap()?.end?.invoke()
                     }
-                    entry.close()
-                    tap()?.end?.invoke()
                 }
             }
     }

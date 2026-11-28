@@ -222,6 +222,7 @@ fn validate_certificate(
         Ok(key) => key,
         Err(_) => {
             der_bytes.fill(0);
+            core::hint::black_box(&der_bytes);
             return Err(CertificateReadFailure::InvalidCertificate);
         }
     };
@@ -229,6 +230,7 @@ fn validate_certificate(
         Ok(profile) => profile,
         Err(error) => {
             der_bytes.fill(0);
+            core::hint::black_box(&der_bytes);
             return Err(error);
         }
     };
@@ -598,5 +600,14 @@ mod tests {
         assert_eq!(sign_result, Err(CertificateReadFailure::Rejected));
         let last_sign = sign_transport.commands.last().expect("reselect sent");
         assert!(last_sign.ends_with(refineid_pkcs15::PKCS15_AID));
+
+        // Even when the best-effort PKCS15 reselect fails, the original error is preserved.
+        let mut restore_fail_script = auth_script;
+        restore_fail_script[6] = StatusWord::FileNotFound;
+        let mut restore_fail_transport = DiscoveryRestoreTransport::new(&restore_fail_script);
+        assert_eq!(
+            super::read_authentication_certificate(&mut restore_fail_transport),
+            Err(CertificateReadFailure::Rejected)
+        );
     }
 }

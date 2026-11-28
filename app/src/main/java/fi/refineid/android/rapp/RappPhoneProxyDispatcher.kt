@@ -98,7 +98,7 @@ internal class RappPhoneProxyDispatcher(
     private val offeredCard: suspend () -> RappOfferedCard = { RappOfferedCard.Absent },
     private val cardReader: () -> RappCardReader = { RappCardReader.ABSENT },
     private val onAuthenticationVerified: ((ByteArray, Pin1Retention, Long) -> Boolean)? = null,
-    private val onPin2ChangeRequired: ((QualifiedCardService) -> Unit)? = null,
+    private val capturePin2ChangeRequired: ((QualifiedCardService) -> (() -> Unit))? = null,
 ) : AutoCloseable {
     private var activeListener: StreamRelayListener? = null
     private var bleServer: RappBleGattServer? = null
@@ -2310,6 +2310,7 @@ internal class RappPhoneProxyDispatcher(
         pin: Pin2Submission,
     ): QualifiedSignResult? {
         val service = qualifiedCardService() ?: return null
+        val notifyPin2ChangeRequired = capturePin2ChangeRequired?.invoke(service)
         val deferred = CompletableDeferred<QualifiedSignResult>()
         service.requestQualifiedDigestSignature(
             algorithm = algorithm,
@@ -2319,7 +2320,9 @@ internal class RappPhoneProxyDispatcher(
         ) { result -> deferred.complete(result) }
         val result = deferred.await()
         if (result is QualifiedSignResult.Failure && result.kind == QualifiedSignFailure.PIN2_CHANGE_REQUIRED) {
-            scope.launch(Dispatchers.Main) { onPin2ChangeRequired?.invoke(service) }
+            notifyPin2ChangeRequired?.let { notify ->
+                scope.launch(Dispatchers.Main) { notify() }
+            }
         }
         return result
     }
