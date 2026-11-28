@@ -98,6 +98,7 @@ internal class RappPhoneProxyDispatcher(
     private val offeredCard: suspend () -> RappOfferedCard = { RappOfferedCard.Absent },
     private val cardReader: () -> RappCardReader = { RappCardReader.ABSENT },
     private val onAuthenticationVerified: ((ByteArray, Pin1Retention, Long) -> Boolean)? = null,
+    private val onPin2ChangeRequired: ((QualifiedCardService) -> Unit)? = null,
 ) : AutoCloseable {
     private var activeListener: StreamRelayListener? = null
     private var bleServer: RappBleGattServer? = null
@@ -2316,7 +2317,11 @@ internal class RappPhoneProxyDispatcher(
             digest = digest,
             expectedCertificate = certificate,
         ) { result -> deferred.complete(result) }
-        return deferred.await()
+        val result = deferred.await()
+        if (result is QualifiedSignResult.Failure && result.kind == QualifiedSignFailure.PIN2_CHANGE_REQUIRED) {
+            scope.launch(Dispatchers.Main) { onPin2ChangeRequired?.invoke(service) }
+        }
+        return result
     }
 
     /** The section 9.2 wire form of a qualified signature: raw `r || s` for ECDSA. */

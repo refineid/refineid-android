@@ -59,11 +59,13 @@ internal fun taskAfterAnswer(
             ManagementTask.ACTIVATE_CARD
         }
 
-        health.pin1State is NativePin1State.Locked -> {
+        health.pin1State is NativePin1State.Locked ||
+            health.pin1State == NativePin1State.Remaining(0) -> {
             ManagementTask.RESET_PIN1
         }
 
-        health.pin2State is NativePin2State.Locked -> {
+        health.pin2State is NativePin2State.Locked ||
+            health.pin2State == NativePin2State.Remaining(0) -> {
             ManagementTask.RESET_PIN2
         }
 

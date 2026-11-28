@@ -155,8 +155,10 @@ internal fun MainScreen(
     rappInbox: RappAuthorizationInbox? = null,
     remoteCardModel: fi.refineid.android.rapp.RemoteCardModel? = null,
     onPin1Changed: () -> Unit = {},
-    onUsbPin2RequiresChange: (Boolean) -> Unit = {},
-    onNfcPin2RequiresChange: (Boolean) -> Unit = {},
+    usbSessionGeneration: () -> Int = { 0 },
+    nfcSessionGeneration: () -> Int = { 0 },
+    onUsbPin2RequiresChange: (Boolean, Int?) -> Unit = { _, _ -> },
+    onNfcPin2RequiresChange: (Boolean, Int?) -> Unit = { _, _ -> },
     rappRole: RappDeviceRole = RappDeviceRole.CUSTODIAN,
 ) {
     val preparationState = authenticationPreparation?.state?.collectAsState()?.value
@@ -613,11 +615,23 @@ internal fun MainScreen(
                         },
                     timestampAuthorityRepository = timestampAuthorityRepository,
                     onComplete = { destination = MainDestination.HOME },
-                    onPin2ChangeRequired = {
-                        when (effectiveTransport) {
-                            SigningTransport.USB -> onUsbPin2RequiresChange(true)
-                            SigningTransport.NFC -> onNfcPin2RequiresChange(true)
-                            null -> Unit
+                    onPin2ChangeRequired = { service ->
+                        when {
+                            service === qualifiedCardService -> {
+                                val generation = usbSessionGeneration.invoke()
+                                val notify: () -> Unit = { onUsbPin2RequiresChange(true, generation) }
+                                notify
+                            }
+
+                            service === nfcQualifiedCardService -> {
+                                val generation = nfcSessionGeneration.invoke()
+                                val notify: () -> Unit = { onNfcPin2RequiresChange(true, generation) }
+                                notify
+                            }
+
+                            else -> {
+                                {}
+                            }
                         }
                     },
                 )
@@ -717,18 +731,27 @@ internal fun MainScreen(
                     activationRequired = isActivationRequired,
                     pinCache = pinCache,
                     onPin1Changed = onPin1Changed,
-                    onPin2Changed = {
-                        if (usbCardReady || usbActivationRequired) {
-                            onUsbPin2RequiresChange(false)
-                        } else {
-                            onNfcPin2RequiresChange(false)
-                        }
-                    },
-                    onHealthUpdated = { health ->
-                        if (usbCardReady || usbActivationRequired) {
-                            onUsbPin2RequiresChange(health.pin2RequiresChangeBeforeSigning)
-                        } else {
-                            onNfcPin2RequiresChange(health.pin2RequiresChangeBeforeSigning)
+                    onPin2ChangeState = { service ->
+                        when {
+                            service === cardManagementService -> {
+                                val generation = usbSessionGeneration.invoke()
+                                val update: (Boolean) -> Unit = { required ->
+                                    onUsbPin2RequiresChange(required, generation)
+                                }
+                                update
+                            }
+
+                            service === nfcCardManagementService -> {
+                                val generation = nfcSessionGeneration.invoke()
+                                val update: (Boolean) -> Unit = { required ->
+                                    onNfcPin2RequiresChange(required, generation)
+                                }
+                                update
+                            }
+
+                            else -> {
+                                { _ -> }
+                            }
                         }
                     },
                     onActivationSucceeded = {

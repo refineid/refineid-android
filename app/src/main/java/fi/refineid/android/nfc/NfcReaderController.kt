@@ -492,7 +492,6 @@ internal class NfcReaderController(
         rememberedDetails = cardDetails
         currentAuthCertDer = certDer
         recognizedKind = NfcCardKind.ORGANIZATION
-        pin2RequiresChangeBeforeSigning = false
         organizationPin1Attempts = identity.preflight.state.attemptsLeft()
         organizationPin1Answer = null
         saveCardCaCertificates()
@@ -508,7 +507,13 @@ internal class NfcReaderController(
                 caCustody = caCustody(),
             )
         feedback.onCardSuccess()
-        publishAsync(generation, NfcReaderStatus.CARD_READY, holderName = holderName, cardDetails = cardDetails)
+        publishAsync(
+            generation,
+            NfcReaderStatus.CARD_READY,
+            holderName = holderName,
+            cardDetails = cardDetails,
+            pin2ChangeRequired = false,
+        )
     }
 
     /**
@@ -1089,7 +1094,7 @@ internal class NfcReaderController(
                 heldSession = true,
             )
         activeSession = session
-        pin2RequiresChangeBeforeSigning =
+        val pin2ChangeRequired =
             if (opened.preflight.referenceScheme == NativePinReferenceScheme.ESTONIAN) {
                 val health = session.probeCredentialHealth(readPinLengths = false)
                 (health as? CardManagementResult.Success)?.value?.pin2RequiresChangeBeforeSigning == true
@@ -1097,7 +1102,13 @@ internal class NfcReaderController(
                 false
             }
         feedback.onCardSuccess()
-        publishAsync(generation, NfcReaderStatus.CARD_READY, holderName = holderName, cardDetails = cardDetails)
+        publishAsync(
+            generation,
+            NfcReaderStatus.CARD_READY,
+            holderName = holderName,
+            cardDetails = cardDetails,
+            pin2ChangeRequired = pin2ChangeRequired,
+        )
     }
 
     private fun handleOpenActivationRequired(
@@ -1121,7 +1132,6 @@ internal class NfcReaderController(
         currentAuthCertDer = null
         rememberedHolderName = null
         rememberedDetails = null
-        pin2RequiresChangeBeforeSigning = false
         primedCanStore.write(canBytes.copyOf())
         primedCanStore.writeHolderName(null)
         primedCanStore.writeAuthCertificateDer(null)
@@ -1134,7 +1144,13 @@ internal class NfcReaderController(
                 heldSession = true,
             )
         feedback.onCardSuccess()
-        publishAsync(generation, NfcReaderStatus.ACTIVATION_REQUIRED, holderName = null, cardDetails = null)
+        publishAsync(
+            generation,
+            NfcReaderStatus.ACTIVATION_REQUIRED,
+            holderName = null,
+            cardDetails = null,
+            pin2ChangeRequired = false,
+        )
     }
 
     private fun handleOpenFailure(
@@ -1161,7 +1177,6 @@ internal class NfcReaderController(
             primedCardStored = false
             rememberedHolderName = null
             rememberedDetails = null
-            pin2RequiresChangeBeforeSigning = false
             feedback.onCardError()
         }
         canBytes.fill(0)
@@ -1189,7 +1204,12 @@ internal class NfcReaderController(
         if (status == NfcReaderStatus.WAITING_FOR_CARD) {
             signalLostCard()
         }
-        publishAsync(generation, status, awaitingCard = status == NfcReaderStatus.WAITING_FOR_CARD)
+        publishAsync(
+            generation,
+            status,
+            awaitingCard = status == NfcReaderStatus.WAITING_FOR_CARD,
+            pin2ChangeRequired = if (status == NfcReaderStatus.WRONG_CAN) false else null,
+        )
     }
 
     /** The error tone for a card that slipped away while something waited on it. */
@@ -1340,10 +1360,19 @@ internal class NfcReaderController(
         }
     }
 
+    internal val sessionGeneration: Int
+        get() = probeGeneration
+
     /** Update whether the current EstEID 2025 NFC card still requires changing its initial PIN 2. */
-    fun setPin2RequiresChangeBeforeSigning(required: Boolean) {
+    fun setPin2RequiresChangeBeforeSigning(
+        required: Boolean,
+        expectedGeneration: Int? = null,
+    ) {
         checkMainThread()
-        if (pin2RequiresChangeBeforeSigning == required) {
+        if (
+            (expectedGeneration != null && expectedGeneration != probeGeneration) ||
+            pin2RequiresChangeBeforeSigning == required
+        ) {
             return
         }
         pin2RequiresChangeBeforeSigning = required
@@ -1389,9 +1418,13 @@ internal class NfcReaderController(
         holderName: String? = null,
         cardDetails: PersonCardDetails? = null,
         awaitingCard: Boolean = false,
+        pin2ChangeRequired: Boolean? = null,
     ) {
         mainHandler.post {
             if (generation == probeGeneration) {
+                if (pin2ChangeRequired != null) {
+                    pin2RequiresChangeBeforeSigning = pin2ChangeRequired
+                }
                 publish(
                     NfcReaderSnapshot(
                         status = status,

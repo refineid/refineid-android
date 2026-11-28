@@ -40,7 +40,7 @@ use crate::card_certificate::{
     read_qualified_certificate_contact, read_qualified_certificate_with_discovery,
 };
 use crate::card_transport::{AndroidCardTransport, SingleBlockExchange};
-use crate::pin_status::{PinPreflightFailure, map_auth_error, probe_pin_preflight};
+use crate::pin_status::{PinPreflightFailure, PinState, map_auth_error, probe_pin_preflight};
 
 /// Upper bound for the exact CMS signed-attribute bytes hashed here.
 pub(crate) const MAXIMUM_QUALIFIED_SIGNING_CONTENT_LENGTH: usize = 1_024 * 1_024;
@@ -184,13 +184,21 @@ where
     let pin_input = UnvalidatedSecret::from_owned_bytes(pin_bytes);
     let pin = Pin2::reconstruct(pin_input).map_err(|_| QualifiedSignFailure::InvalidPin)?;
     let preflight = probe_pin_preflight(transport, PinSlot::Pin2).map_err(map_preflight_failure)?;
-    if !preflight.retry_floor_permits {
+    let defer_pin2_floor_to_alternate_aid = preflight.scheme == PinReferenceScheme::Estonian
+        && matches!(
+            preflight.state,
+            PinState::NoInformation | PinState::Unrecognised
+        );
+    if !preflight.retry_floor_permits && !defer_pin2_floor_to_alternate_aid {
         return Err(QualifiedSignFailure::SafetyRefused);
     }
 
     let discovered = transport
         .read_qualified_certificate_for_signing_with_discovery()
         .map_err(map_certificate_failure)?;
+    if !preflight.retry_floor_permits && discovered.application_aid.is_none() {
+        return Err(QualifiedSignFailure::SafetyRefused);
+    }
     if discovered.certificate.der().as_bytes() != expected_certificate {
         return Err(QualifiedSignFailure::CertificateMismatch);
     }
@@ -199,15 +207,15 @@ where
     }
 
     let scheme = SignScheme::from(preflight.scheme);
+    let mut selected_custom_aid = false;
     let key = if preflight.scheme == PinReferenceScheme::Estonian {
-        let selected_custom_aid = if let Some(aid) = discovered.application_aid.as_ref() {
-            transport
-                .select_application(aid)
-                .map_err(map_directory_error)?;
-            true
-        } else {
-            false
-        };
+        if let Some(aid) = discovered.application_aid.as_ref() {
+            if let Err(error) = transport.select_application(aid) {
+                let _ = transport.select_pkcs15_application();
+                return Err(map_directory_error(error));
+            }
+            selected_custom_aid = true;
+        }
         let unlock_result = match discovered.key_reference {
             Some(key_reference) => {
                 transport.unlock_qualified_key_with_reference(scheme, key_reference, pin)
@@ -228,7 +236,11 @@ where
             .unlock_qualified_key(scheme, pin)
             .map_err(map_unlock_error)?
     };
-    sign_with_qualified_key(key, algorithm, digest)
+    let result = sign_with_qualified_key(key, algorithm, digest);
+    if selected_custom_aid {
+        let _ = transport.select_pkcs15_application();
+    }
+    result
 }
 
 /// The SHA-384 digest a qualified signature signs: the hash of bounded
@@ -422,6 +434,8 @@ mod tests {
         credentials: Vec<(usize, Option<u8>)>,
         certificate_reads: usize,
         certificate: Option<Result<CardCertificate, CertificateReadFailure>>,
+        discovered_key_reference: Option<refineid_pkcs15::QualifiedKeyReference>,
+        discovered_aid: Option<refineid_apdu::Aid>,
     }
 
     impl ScriptedTransport {
@@ -442,6 +456,8 @@ mod tests {
                     profile,
                     CertificateDer::from_validated(SYNTHETIC_CERTIFICATE.to_vec()),
                 ))),
+                discovered_key_reference: None,
+                discovered_aid: None,
             }
         }
     }
@@ -488,6 +504,18 @@ mod tests {
             self.certificate
                 .take()
                 .expect("one scripted certificate read")
+        }
+
+        fn read_qualified_certificate_for_signing_with_discovery(
+            &mut self,
+        ) -> Result<crate::card_certificate::DiscoveredQualifiedCert, CertificateReadFailure>
+        {
+            let certificate = self.read_qualified_certificate_for_signing()?;
+            Ok(crate::card_certificate::DiscoveredQualifiedCert {
+                certificate,
+                key_reference: self.discovered_key_reference,
+                application_aid: self.discovered_aid.clone(),
+            })
         }
     }
 
@@ -969,6 +997,130 @@ mod tests {
         assert_eq!(
             transport.public_commands[GET_DATA_INDEX].as_slice(),
             &EXPECTED_GET_DATA
+        );
+    }
+
+    #[test]
+    fn estonian_alternate_aid_selects_qscd_aid_when_initial_pin2_absent_and_restores_pkcs15() {
+        const QSCD_AID: &[u8] = &[
+            0xA0, 0x00, 0x00, 0x00, 0x63, 0x50, 0x4B, 0x43, 0x53, 0x2D, 0x31, 0x35,
+        ];
+        const TAG_PIN_CHANGED_HI: u8 = 0xDF;
+        const TAG_PIN_CHANGED_LO: u8 = 0x2F;
+        const PIN_CHANGED_LEN: u8 = 0x01;
+        const PIN_UNCHANGED: u8 = 0x00;
+        const PIN_CHANGED: u8 = 0x01;
+
+        // 1. Unchanged PIN 2 in alternate QSCD AID refuses before VERIFY and restores PKCS15_AID.
+        let mut unchanged_transport = ScriptedTransport::new(
+            vec![
+                // Scheme resolution: Citizen 6A88, Org 6A88, Estonian PIN 1 63C3
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                response(status(SAFE_RETRIES), Vec::new()),
+                // Initial PIN 2 probe under PKCS15_AID: absent (6A88) -> deferred to QSCD AID
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                // SELECT QSCD_AID -> 9000
+                response(StatusWord::Success, Vec::new()),
+                // Inside QSCD_AID: PIN 2 retry floor probe (63C2) + GET DATA DF 2F (unchanged)
+                response(status(SAFE_RETRIES), Vec::new()),
+                response(
+                    StatusWord::Success,
+                    vec![
+                        TAG_PIN_CHANGED_HI,
+                        TAG_PIN_CHANGED_LO,
+                        PIN_CHANGED_LEN,
+                        PIN_UNCHANGED,
+                    ],
+                ),
+                // Restore PKCS15_AID -> 9000
+                response(StatusWord::Success, Vec::new()),
+            ],
+            StatusWord::Success,
+            CardKeyProfile::EcdsaP384,
+        );
+        unchanged_transport.discovered_aid =
+            Some(refineid_apdu::Aid::from_slice(QSCD_AID).expect("valid QSCD AID"));
+
+        let unchanged_result = qualified_sign(
+            &mut unchanged_transport,
+            QualifiedSigningAlgorithm::EcdsaP384Sha384,
+            SYNTHETIC_PIN2.to_vec(),
+            QualifiedSigningInput::Message(SYNTHETIC_CONTENT),
+            SYNTHETIC_CERTIFICATE,
+        );
+        assert!(matches!(
+            unchanged_result,
+            Err(QualifiedSignFailure::Pin2ChangeRequired)
+        ));
+        assert_eq!(unchanged_transport.credential_calls, 0);
+        assert!(
+            unchanged_transport
+                .public_commands
+                .iter()
+                .any(|cmd| cmd.ends_with(QSCD_AID))
+        );
+        assert!(
+            unchanged_transport
+                .public_commands
+                .last()
+                .expect("restore select sent")
+                .ends_with(refineid_pkcs15::PKCS15_AID)
+        );
+
+        // 2. Changed PIN 2 in alternate QSCD AID passes the DF 2F guard, verifies, signs
+        // (MSE:Set + PSO:HASH + PSO:CDS), and restores PKCS15_AID.
+        let mut changed_transport = ScriptedTransport::new(
+            vec![
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                response(status(SAFE_RETRIES), Vec::new()),
+                response(StatusWord::ReferenceDataNotFound, Vec::new()),
+                // SELECT QSCD_AID
+                response(StatusWord::Success, Vec::new()),
+                // PIN 2 floor probe + GET DATA DF 2F (changed = 01)
+                response(status(SAFE_RETRIES), Vec::new()),
+                response(
+                    StatusWord::Success,
+                    vec![
+                        TAG_PIN_CHANGED_HI,
+                        TAG_PIN_CHANGED_LO,
+                        PIN_CHANGED_LEN,
+                        PIN_CHANGED,
+                    ],
+                ),
+                // MSE:Set + PSO:HASH + PSO:CDS
+                response(StatusWord::Success, Vec::new()),
+                response(StatusWord::Success, Vec::new()),
+                response(
+                    StatusWord::Success,
+                    vec![SIGNATURE_FILL; ECDSA_P384_SIG_BYTES],
+                ),
+                // Restore PKCS15_AID after signing completes
+                response(StatusWord::Success, Vec::new()),
+            ],
+            StatusWord::Success,
+            CardKeyProfile::EcdsaP384,
+        );
+        changed_transport.discovered_aid =
+            Some(refineid_apdu::Aid::from_slice(QSCD_AID).expect("valid QSCD AID"));
+
+        let signature = qualified_sign(
+            &mut changed_transport,
+            QualifiedSigningAlgorithm::EcdsaP384Sha384,
+            SYNTHETIC_PIN2.to_vec(),
+            QualifiedSigningInput::Message(SYNTHETIC_CONTENT),
+            SYNTHETIC_CERTIFICATE,
+        )
+        .expect("changed Estonian PIN 2 signs in QSCD AID");
+        assert_eq!(signature.bytes.len(), ECDSA_P384_SIG_BYTES);
+        assert_eq!(changed_transport.credential_calls, 1);
+        assert!(
+            changed_transport
+                .public_commands
+                .last()
+                .expect("restore select sent")
+                .ends_with(refineid_pkcs15::PKCS15_AID)
         );
     }
 }

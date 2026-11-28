@@ -96,8 +96,7 @@ internal fun CardManagementScreen(
     isCardReady: Boolean = false,
     pinCache: fi.refineid.android.core.AuthenticationPinCache? = null,
     onPin1Changed: (() -> Unit)? = null,
-    onPin2Changed: (() -> Unit)? = null,
-    onHealthUpdated: ((CredentialHealth) -> Unit)? = null,
+    onPin2ChangeState: ((CardManagementService) -> ((Boolean) -> Unit))? = null,
     activationRequired: Boolean = false,
     onActivationSucceeded: (() -> Unit)? = null,
     reading: CardHealthReading = remember { CardHealthReading() },
@@ -143,11 +142,12 @@ internal fun CardManagementScreen(
     }
 
     fun probe() {
-        if (cardManagementService == null) return
-        reading.probe(cardManagementService) { result ->
+        val service = cardManagementService ?: return
+        val updatePin2Change = onPin2ChangeState?.invoke(service)
+        reading.probe(service) { result ->
             when (result) {
                 is CardManagementResult.Success -> {
-                    onHealthUpdated?.invoke(result.value)
+                    updatePin2Change?.invoke(result.value.pin2RequiresChangeBeforeSigning)
                     selectedTask = taskAfterAnswer(result.value, selectedTask)
                 }
 
@@ -352,6 +352,7 @@ internal fun CardManagementScreen(
                 val newBytes = newPin.toByteArray(Charsets.US_ASCII)
                 val isPin1 = composedTask == ManagementTask.CHANGE_PIN1
                 val pinName = if (isPin1) pin1Name else pin2Name
+                val updatePin2Change = if (!isPin1) onPin2ChangeState?.invoke(cardManagementService) else null
                 if (isPin1) {
                     pinCache?.clear()
                     onPin1Changed?.invoke()
@@ -368,7 +369,7 @@ internal fun CardManagementScreen(
                                     pinCache?.clear()
                                     onPin1Changed?.invoke()
                                 } else {
-                                    onPin2Changed?.invoke()
+                                    updatePin2Change?.invoke(false)
                                 }
                             } else {
                                 outcomeNotice = OutcomeNotice(changeRefusalNotice(result.value, composedTask))
@@ -404,6 +405,7 @@ internal fun CardManagementScreen(
                 val newBytes = newPin.toByteArray(Charsets.US_ASCII)
                 val isPin1 = composedTask == ManagementTask.RESET_PIN1
                 val pinName = if (isPin1) pin1Name else pin2Name
+                val updatePin2Change = if (!isPin1) onPin2ChangeState?.invoke(cardManagementService) else null
                 if (isPin1) {
                     pinCache?.clear()
                     onPin1Changed?.invoke()
@@ -420,7 +422,7 @@ internal fun CardManagementScreen(
                                     pinCache?.clear()
                                     onPin1Changed?.invoke()
                                 } else {
-                                    onPin2Changed?.invoke()
+                                    updatePin2Change?.invoke(false)
                                 }
                             } else {
                                 outcomeNotice =

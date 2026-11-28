@@ -433,7 +433,10 @@ internal class NativeCardManagementTest {
             NativeCardManagement.decodeCredentialHealth(replyWithLengths),
         )
         assertZeroed(replyWithLengths)
+    }
 
+    @Test
+    fun rejectsMalformedCredentialHealthRepliesAndClearsBuffers() {
         val malformed =
             listOf(
                 byteArrayOf(),
@@ -449,6 +452,14 @@ internal class NativeCardManagementTest {
                 invalidHealthReply(scheme = INVALID_OCTET),
                 invalidHealthReply(pin2ChangeRequired = INVALID_PIN2_CHANGE_TWO),
                 invalidHealthReply(pin2ChangeRequired = INVALID_OCTET),
+                invalidHealthReply(
+                    scheme = NativeCardManagementWire.SCHEME_CITIZEN,
+                    pin2ChangeRequired = NativeCardManagementWire.PIN2_CHANGE_REQUIRED,
+                ),
+                invalidHealthReply(
+                    scheme = NativeCardManagementWire.SCHEME_ORGANIZATIONAL,
+                    pin2ChangeRequired = NativeCardManagementWire.PIN2_CHANGE_REQUIRED,
+                ),
             )
         malformed.forEach { reply ->
             assertEquals(

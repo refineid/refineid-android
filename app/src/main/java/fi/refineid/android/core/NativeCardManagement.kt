@@ -659,6 +659,9 @@ internal object NativeCardManagement {
                                     NativeCardManagementWire.PIN2_CHANGE_REQUIRED -> true
                                     else -> return CardManagementResult.Failure(CardManagementFailure.BRIDGE_ERROR)
                                 }
+                            if (pin2RequiresChange && scheme != NativePinReferenceScheme.ESTONIAN) {
+                                return CardManagementResult.Failure(CardManagementFailure.BRIDGE_ERROR)
+                            }
                             CardManagementResult.Success(
                                 CredentialHealth(
                                     pin1State = p1State,

@@ -331,9 +331,16 @@ internal class UsbReaderController(
         AppTrace.usbControllerStopped()
     }
 
-    fun setPin2RequiresChangeBeforeSigning(required: Boolean) {
+    fun setPin2RequiresChangeBeforeSigning(
+        required: Boolean,
+        expectedGeneration: Int? = null,
+    ) {
         checkMainThread()
-        if (!isCardReady || latestSnapshot.pin2RequiresChangeBeforeSigning == required) {
+        if (
+            !isCardReady ||
+            (expectedGeneration != null && expectedGeneration != probeGeneration) ||
+            latestSnapshot.pin2RequiresChangeBeforeSigning == required
+        ) {
             return
         }
         publish(latestSnapshot.copy(pin2RequiresChangeBeforeSigning = required))
@@ -574,8 +581,9 @@ internal class UsbReaderController(
                 CanSessionStore.remember(it)
             }
             val canBytes = can.transfer()
+            val session = activeSession
             val result =
-                activeSession?.openContactless(canBytes) ?: run {
+                session?.openContactless(canBytes) ?: run {
                     canBytes.fill(0)
                     NativeContactlessOpenResult.Failure(
                         NativeCertificateReadFailure.CARD_UNAVAILABLE,
@@ -606,7 +614,7 @@ internal class UsbReaderController(
                     is NativeContactlessOpenResult.Success -> {
                         val pin2ChangeRequired =
                             if (result.preflight.referenceScheme == NativePinReferenceScheme.ESTONIAN) {
-                                val health = activeSession?.probeCredentialHealth(readPinLengths = false)
+                                val health = session?.probeCredentialHealth(readPinLengths = false)
                                 (health as? CardManagementResult.Success)
                                     ?.value
                                     ?.pin2RequiresChangeBeforeSigning == true

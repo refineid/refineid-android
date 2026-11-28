@@ -217,10 +217,21 @@ const fn is_slot_absent<E>(error: &Pkcs15Error<E>) -> bool {
 fn validate_certificate(
     certificate: UnvalidatedCertificate,
 ) -> Result<CardCertificate, CertificateReadFailure> {
-    let der_bytes = certificate.as_bytes().to_vec();
-    let public_key = PublicKey::from_certificate(certificate)
-        .map_err(|_| CertificateReadFailure::InvalidCertificate)?;
-    let profile = classify_public_key(&public_key)?;
+    let mut der_bytes = certificate.as_bytes().to_vec();
+    let public_key = match PublicKey::from_certificate(certificate) {
+        Ok(key) => key,
+        Err(_) => {
+            der_bytes.fill(0);
+            return Err(CertificateReadFailure::InvalidCertificate);
+        }
+    };
+    let profile = match classify_public_key(&public_key) {
+        Ok(profile) => profile,
+        Err(error) => {
+            der_bytes.fill(0);
+            return Err(error);
+        }
+    };
     let der = CertificateDer::from_validated(der_bytes);
     Ok(CardCertificate::new(profile, der))
 }
@@ -268,7 +279,10 @@ fn read_authentication_certificate_with_discovery<T: CardTransport>(
                         }
                     }
                 }
-                Err(discover_err) => return Err(map_pkcs15_error(discover_err)),
+                Err(discover_err) => {
+                    let _ = transport.select_pkcs15_application();
+                    return Err(map_pkcs15_error(discover_err));
+                }
             };
             let certificate_result = transport.read_certificate_at(profile.auth_cert_path());
             let reselect_result = transport.select_pkcs15_application();
@@ -323,7 +337,10 @@ pub(crate) fn read_qualified_certificate_with_discovery<T: CardTransport>(
                         }
                     }
                 }
-                Err(discover_err) => return Err(map_pkcs15_error(discover_err)),
+                Err(discover_err) => {
+                    let _ = transport.select_pkcs15_application();
+                    return Err(map_pkcs15_error(discover_err));
+                }
             };
             let certificate_result = transport.read_certificate_at(profile.sign_cert_path());
             let reselect_result = transport.select_pkcs15_application();
@@ -496,5 +513,90 @@ mod tests {
             )),
             CertificateReadFailure::Bridge
         );
+    }
+
+    struct DiscoveryRestoreTransport {
+        responses: std::collections::VecDeque<TransportOutcome>,
+        commands: Vec<Vec<u8>>,
+    }
+
+    impl DiscoveryRestoreTransport {
+        fn new(statuses: &[StatusWord]) -> Self {
+            Self {
+                responses: statuses
+                    .iter()
+                    .copied()
+                    .map(|status| {
+                        let [sw1, sw2] = status.as_u16().to_be_bytes();
+                        TransportOutcome::Response(ResponseApdu {
+                            body: Vec::new(),
+                            sw1,
+                            sw2,
+                        })
+                    })
+                    .collect(),
+                commands: Vec::new(),
+            }
+        }
+    }
+
+    impl refineid_apdu::CardTransport for DiscoveryRestoreTransport {
+        type Error = &'static str;
+
+        fn transmit(
+            &mut self,
+            command: &refineid_apdu::CommandApdu,
+        ) -> Result<TransportOutcome, Self::Error> {
+            self.commands.push(command.as_bytes().to_vec());
+            self.responses
+                .pop_front()
+                .ok_or("missing scripted response")
+        }
+
+        fn transmit_credential(
+            &mut self,
+            _command: refineid_apdu::CredentialCommand,
+        ) -> Result<TransportOutcome, Self::Error> {
+            Err("certificate read must not send credentials")
+        }
+    }
+
+    #[test]
+    fn failed_contactless_discovery_restores_pkcs15_application() {
+        // 1. read_certificate -> SELECT PKCS15_AID (9000), SELECT EF (P1=02 -> 6A82, P1=00 -> 6A82)
+        // 2. discover_*_profile(&PKCS15_AID) -> SELECT PKCS15_AID (9000), SELECT EF.ODF (P1=02 -> 6982, P1=00 -> 6982)
+        // 3. best-effort select_pkcs15_application() -> 9000
+        // Authentication slot lives under PKCS15_AID (1 SELECT); Signature slot lives
+        // under DF.ESIGN (SELECT MF + SELECT DF.ESIGN = 2 SELECTs).
+        let auth_script = [
+            StatusWord::Success,
+            StatusWord::FileNotFound,
+            StatusWord::FileNotFound,
+            StatusWord::Success,
+            StatusWord::SecurityNotSatisfied,
+            StatusWord::SecurityNotSatisfied,
+            StatusWord::Success,
+        ];
+        let mut auth_transport = DiscoveryRestoreTransport::new(&auth_script);
+        let auth_result = super::read_authentication_certificate(&mut auth_transport);
+        assert_eq!(auth_result, Err(CertificateReadFailure::Rejected));
+        let last_auth = auth_transport.commands.last().expect("reselect sent");
+        assert!(last_auth.ends_with(refineid_pkcs15::PKCS15_AID));
+
+        let sign_script = [
+            StatusWord::Success,
+            StatusWord::Success,
+            StatusWord::FileNotFound,
+            StatusWord::FileNotFound,
+            StatusWord::Success,
+            StatusWord::SecurityNotSatisfied,
+            StatusWord::SecurityNotSatisfied,
+            StatusWord::Success,
+        ];
+        let mut sign_transport = DiscoveryRestoreTransport::new(&sign_script);
+        let sign_result = super::read_qualified_certificate(&mut sign_transport);
+        assert_eq!(sign_result, Err(CertificateReadFailure::Rejected));
+        let last_sign = sign_transport.commands.last().expect("reselect sent");
+        assert!(last_sign.ends_with(refineid_pkcs15::PKCS15_AID));
     }
 }

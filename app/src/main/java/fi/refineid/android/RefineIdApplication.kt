@@ -265,6 +265,17 @@ class RefineIdApplication : Application() {
             pinCache = authenticationPinCache,
             primedCanStore = primedStore,
             onAuthenticationVerified = ::retainAuthenticationPin,
+            onPin2ChangeRequired = { service ->
+                when {
+                    service === readerController.qualifiedCardService -> {
+                        readerController.setPin2RequiresChangeBeforeSigning(true)
+                    }
+
+                    service === nfcReaderController.qualifiedCardService -> {
+                        nfcReaderController.setPin2RequiresChangeBeforeSigning(true)
+                    }
+                }
+            },
             offeredCard = { offeredRappCard(primedStore) },
             cardReader = {
                 fi.refineid.android.rapp.RappCardReport

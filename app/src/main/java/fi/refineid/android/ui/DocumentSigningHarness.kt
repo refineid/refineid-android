@@ -77,7 +77,7 @@ internal fun DocumentSigningHarness(
     tap: DocumentSignTap?,
     timestampAuthorityRepository: TimestampAuthorityRepository?,
     onComplete: () -> Unit = {},
-    onPin2ChangeRequired: () -> Unit = {},
+    onPin2ChangeRequired: (QualifiedCardService) -> (() -> Unit) = { {} },
 ) {
     if (timestampAuthorityRepository == null) {
         return
@@ -114,7 +114,7 @@ internal fun DocumentSigningHarness(
     val pin2ChangeCallbackHolder =
         remember {
             object {
-                var value: () -> Unit = {}
+                var value: (QualifiedCardService) -> (() -> Unit) = { {} }
             }
         }
     pin2ChangeCallbackHolder.value = onPin2ChangeRequired
@@ -128,7 +128,7 @@ internal fun DocumentSigningHarness(
                 scope = scope,
                 timestampAuthorityRepository = timestampAuthorityRepository,
                 tap = { tapHolder.value },
-                onPin2ChangeRequired = { pin2ChangeCallbackHolder.value() },
+                onPin2ChangeRequired = { service -> pin2ChangeCallbackHolder.value(service) },
             )
         }
     DisposableEffect(session) {
@@ -239,7 +239,7 @@ internal class DocumentSigningHarnessSession(
     private val scope: CoroutineScope,
     private val timestampAuthorityRepository: TimestampAuthorityRepository,
     private val tap: () -> DocumentSignTap?,
-    private val onPin2ChangeRequired: () -> Unit = {},
+    private val onPin2ChangeRequired: (QualifiedCardService) -> (() -> Unit) = { {} },
 ) : AutoCloseable {
     private var selectedItems by mutableStateOf<List<SelectedItem>>(emptyList())
     private var isClosed = false
@@ -393,6 +393,7 @@ internal class DocumentSigningHarnessSession(
         status = DocumentSigningStatus.SIGNING
         val entry = SingleEntry(pin2)
         val events = HolderEvents()
+        val notifyPin2ChangeRequired = onPin2ChangeRequired(service)
         val pin2ChangeDetected = AtomicBoolean(false)
         signingJob =
             scope.launch {
@@ -403,19 +404,12 @@ internal class DocumentSigningHarnessSession(
                                 pin2ChangeDetected.set(true)
                             }
                         }
-                    if (pin2ChangeDetected.get()) {
-                        onPin2ChangeRequired()
-                    }
                     offerSave(outputs)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: SignFailure) {
                     AppTrace.documentSigningFailed(failureName(failure))
-                    val pin2ChangeRequired = pin2ChangeDetected.get()
-                    if (pin2ChangeRequired) {
-                        onPin2ChangeRequired()
-                    }
-                    stop(failure.signingStop(entry.wrongPin, pin2ChangeRequired))
+                    stop(failure.signingStop(entry.wrongPin, pin2ChangeDetected.get()))
                 } catch (_: TimestampAuthorityStoreException) {
                     AppTrace.documentSigningFailed(TIMESTAMP_SETTINGS_FAILURE)
                     fail(TimestampSettingsFailure)
@@ -426,6 +420,9 @@ internal class DocumentSigningHarnessSession(
                     AppTrace.documentSigningFailed(RUNTIME_FAILURE)
                     fail(internalFailure(SigningFailureOutcome.NOT_SIGNED))
                 } finally {
+                    if (pin2ChangeDetected.get()) {
+                        notifyPin2ChangeRequired()
+                    }
                     entry.close()
                     tap()?.end?.invoke()
                 }

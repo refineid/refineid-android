@@ -91,6 +91,14 @@ class PinChangeTaskTest {
             ManagementTask.RESET_PIN2,
             taskAfterAnswer(estonian.copy(pin2State = NativePin2State.Locked), ManagementTask.CHANGE_PIN1),
         )
+        assertEquals(
+            ManagementTask.RESET_PIN2,
+            taskAfterAnswer(estonian.copy(pin2State = NativePin2State.Remaining(0)), ManagementTask.CHANGE_PIN1),
+        )
+        assertEquals(
+            ManagementTask.RESET_PIN1,
+            taskAfterAnswer(estonian.copy(pin1State = NativePin1State.Remaining(0)), ManagementTask.CHANGE_PIN1),
+        )
     }
 
     private fun organisationCard(

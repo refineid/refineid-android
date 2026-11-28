@@ -106,6 +106,8 @@ class MainActivity : ComponentActivity() {
                         onSignEndTap = nfcReaderController.tapToSign::end,
                         pinCache = (application as RefineIdApplication).authenticationPinCache,
                         onPin1Changed = nfcReaderController::forgetPin1,
+                        usbSessionGeneration = { readerController.authenticationSessionGeneration },
+                        nfcSessionGeneration = { nfcReaderController.sessionGeneration },
                         onUsbPin2RequiresChange = readerController::setPin2RequiresChangeBeforeSigning,
                         onNfcPin2RequiresChange = nfcReaderController::setPin2RequiresChangeBeforeSigning,
                         rappPairingModel = model,

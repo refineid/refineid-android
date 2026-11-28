@@ -435,6 +435,42 @@ mod tests {
     }
 
     #[test]
+    fn estonian_retry_floor_enforces_three_try_limit() {
+        const ABOVE_ESTONIAN_LIMIT: u8 = 4;
+        const ABOVE_FINEID_LIMIT: u8 = 6;
+        for (count, expected_permitted) in [
+            (NO_RETRIES, true),
+            (LAST_RETRY, false),
+            (SAFE_RETRIES, true),
+            (THREE_RETRIES, true),
+            (ABOVE_ESTONIAN_LIMIT, false),
+            (PRISTINE_RETRIES, false),
+            (ABOVE_FINEID_LIMIT, false),
+        ] {
+            let mut transport = ScriptedTransport::new(&[
+                StatusWord::ReferenceDataNotFound,
+                StatusWord::ReferenceDataNotFound,
+                remaining(count),
+            ]);
+            let preflight = probe_pin_preflight(&mut transport, PinSlot::Pin1)
+                .expect("Estonian PIN1 preflight");
+            assert_eq!(preflight.scheme, PinReferenceScheme::Estonian);
+            assert_eq!(preflight.state, PinState::Remaining(count));
+            assert_eq!(preflight.retry_floor_permits, expected_permitted);
+        }
+
+        let mut citizen_five = ScriptedTransport::new(&[remaining(PRISTINE_RETRIES)]);
+        let citizen_five_preflight =
+            probe_pin_preflight(&mut citizen_five, PinSlot::Pin1).expect("Citizen 5 preflight");
+        assert!(citizen_five_preflight.retry_floor_permits);
+
+        let mut citizen_six = ScriptedTransport::new(&[remaining(ABOVE_FINEID_LIMIT)]);
+        let citizen_six_preflight =
+            probe_pin_preflight(&mut citizen_six, PinSlot::Pin1).expect("Citizen 6 preflight");
+        assert!(!citizen_six_preflight.retry_floor_permits);
+    }
+
+    #[test]
     fn maps_transport_state_without_exposing_backend_detail() {
         assert_eq!(
             map_auth_error::<&str>(refineid_auth::AuthError::Outcome(TransportOutcome::NoCard)),
