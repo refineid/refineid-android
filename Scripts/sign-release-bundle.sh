@@ -1,102 +1,119 @@
-#!/usr/bin/env bash
+#!/usr/bin/env -S -i PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh
+# shellcheck shell=sh
 # Copyright 2026 Petri Koistinen. Licensed under the Apache License, Version 2.0.
-#
-# Signs an Android App Bundle (.aab) with the developer's hardware identity card
-# Qualified Signing Key (PIN 2) via the PKCS#11 provider.
-#
-# Security: The PIN 2 is never stored or persisted. It is entered interactively
-# via terminal prompt, environment variable (PIN2), or hardware reader pinpad.
 
-set -euo pipefail
-cd "$(dirname "$0")/.."
+set +x
+set -eu
+unset BASH_ENV ENV SHELLOPTS BASHOPTS PS4 CDPATH PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE \
+  DYLD_LIBRARY_PATH DYLD_INSERT_LIBRARIES DYLD_FRAMEWORK_PATH DYLD_FALLBACK_LIBRARY_PATH \
+  JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS \
+  REFINEID_KEYSTORE_PROPERTIES REFINEID_ANDROID_TOUCHID_STORE || true
 
-# shellcheck source=Scripts/gradle-environment.sh
-source Scripts/gradle-environment.sh
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 
-bundle_path="${1:-app/build/outputs/bundle/release/app-release.aab}"
-
-if [[ ! -f "${bundle_path}" ]]; then
-  echo "Error: Bundle file not found at ${bundle_path}" >&2
-  echo "Run './gradlew bundleRelease' first." >&2
-  exit 1
-fi
-
-pkcs11_lib="${REFINEID_PKCS11_LIB:-/usr/local/lib/librefineid_pkcs11_sign.dylib}"
-if [[ ! -f "${pkcs11_lib}" ]]; then
-  if [[ -f "/Library/OpenSC/lib/opensc-pkcs11.so" ]]; then
-    pkcs11_lib="/Library/OpenSC/lib/opensc-pkcs11.so"
-  elif [[ -f "/usr/local/lib/opensc-pkcs11.so" ]]; then
-    pkcs11_lib="/usr/local/lib/opensc-pkcs11.so"
+resolve_real_home_and_user() {
+  if [ -x /usr/bin/uname ]; then
+    uname_s=$(/usr/bin/uname -s)
   else
-    echo "Error: PKCS#11 module not found at ${pkcs11_lib}" >&2
-    echo "Set REFINEID_PKCS11_LIB to the path of your PKCS#11 bridge." >&2
+    uname_s=$(/bin/uname -s)
+  fi
+  real_h=""
+  user_name=""
+  if [ "${uname_s}" = "Darwin" ]; then
+    user_name=$(/usr/bin/id -un)
+    real_h=$(/usr/bin/dscl . -read "/Users/${user_name}" NFSHomeDirectory 2>/dev/null | /usr/bin/awk '/^NFSHomeDirectory:/ {print $2; exit}')
+  elif command -v getent >/dev/null 2>&1; then
+    user_name=$(id -un)
+    real_h=$(getent passwd "${user_name}" | cut -d: -f6)
+  fi
+  case "${real_h}" in
+    /*) ;;
+    *)
+      echo "Error: Could not resolve trusted home directory." >&2
+      exit 1
+      ;;
+  esac
+  if [ -L "${real_h}" ] || [ ! -d "${real_h}" ]; then
+    echo "Error: Trusted home directory is missing or a symlink: ${real_h}" >&2
     exit 1
   fi
-fi
+  REAL_HOME="${real_h}"
+  REAL_USER="${user_name}"
+}
 
-# Strip any existing signatures so the bundle has a single clean signature
-zip -d "${bundle_path}" "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.DSA" "META-INF/*.EC" "META-INF/MANIFEST.MF" >/dev/null 2>&1 || true
+verify_trusted_node() {
+  path=$1
+  kind=$2
+  expected_uid=$3
+  if [ -L "${path}" ]; then
+    echo "Error: Refusing symlink in signer install path: ${path}" >&2
+    exit 1
+  fi
+  if [ "${kind}" = "dir" ]; then
+    [ -d "${path}" ] || { echo "Error: Expected directory at ${path}." >&2; exit 1; }
+  else
+    [ -f "${path}" ] && [ -x "${path}" ] || { echo "Error: Touch ID signer not found or not executable at ${path}." >&2; exit 1; }
+  fi
+  node_uid=$(/usr/bin/stat -f '%u' "${path}" 2>/dev/null || stat -c '%u' "${path}")
+  node_mode=$(/usr/bin/stat -f '%Lp' "${path}" 2>/dev/null || stat -c '%a' "${path}")
+  if [ "${node_uid}" != "${expected_uid}" ]; then
+    echo "Error: Untrusted owner uid ${node_uid} on ${path}." >&2
+    exit 1
+  fi
+  case "${node_mode}" in
+    ""|*[!0-7]*)
+      echo "Error: Unexpected permissions '${node_mode}' on ${path}." >&2
+      exit 1
+      ;;
+  esac
+  if [ $(( 0${node_mode} & 022 )) -ne 0 ]; then
+    echo "Error: Overly permissive mode ${node_mode} on ${path}." >&2
+    exit 1
+  fi
+}
 
-pkcs11_cfg="$(mktemp /tmp/refineid_bundle_pkcs11.XXXXXX.cfg)"
-trap 'rm -f "${pkcs11_cfg}"' EXIT
-cat << EOF > "${pkcs11_cfg}"
-name = RefineIDSign
-library = ${pkcs11_lib}
-slotListIndex = 0
-EOF
-
-echo "Discovering alias from hardware identity card..."
-alias_name=$("${JAVA_HOME}/bin/keytool" \
-  -keystore NONE \
-  -storetype PKCS11 \
-  -providerClass sun.security.pkcs11.SunPKCS11 \
-  -providerArg "${pkcs11_cfg}" \
-  -protected \
-  -list 2>/dev/null | grep -E "PrivateKeyEntry|trustedCertEntry" | cut -d',' -f1 || true)
-
-if [[ -z "${alias_name}" ]]; then
-  echo "Error: No signing key found on the hardware card." >&2
+repo_root=$(CDPATH='' cd -P -- "$(/usr/bin/dirname -- "$0")/.." && pwd)
+resolve_real_home_and_user
+my_uid=$(/usr/bin/id -u)
+if [ -n "${HOME:-}" ] && [ "${HOME%/}" != "${REAL_HOME%/}" ]; then
+  echo "Error: Caller HOME (${HOME}) does not match real home (${REAL_HOME})." >&2
   exit 1
 fi
+signer="${REAL_HOME}/.local/bin/refineid-upload-sign"
 
-echo "Signing ${bundle_path} with alias: ${alias_name}..."
+if [ $# -gt 2 ]; then
+  echo "Usage: $0 [unsigned.aab [signed.aab]]" >&2
+  exit 2
+fi
 
-# Prompt securely for PIN 2 if not provided via environment variable
-if [[ -n "${PIN2:-}" ]]; then
-  _PASS="${PIN2}"
-elif [[ -t 0 ]]; then
-  read -s -r -p "Enter Identity Card PIN 2 (Qualified Signature): " user_pin
-  echo ""
-  _PASS="${user_pin}"
+verify_trusted_node "${REAL_HOME}" dir "${my_uid}"
+verify_trusted_node "${REAL_HOME}/.local" dir "${my_uid}"
+verify_trusted_node "${REAL_HOME}/.local/bin" dir "${my_uid}"
+verify_trusted_node "${signer}" file "${my_uid}"
+
+if [ $# -eq 0 ]; then
+  bundle_path="${repo_root}/app/build/outputs/bundle/release/app-release.aab"
 else
-  _PASS=""
+  bundle_path="$1"
 fi
 
-export _TEMP_PIN_PASS="${_PASS}"
+case "${bundle_path}" in
+  *.[aA][aA][bB])
+    base_path="${bundle_path%.[aA][aA][bB]}"
+    ;;
+  *)
+    echo "Error: Expected an .aab bundle path (got '${bundle_path}')." >&2
+    exit 2
+    ;;
+esac
 
-jarsigner_cmd=(
-  "${JAVA_HOME}/bin/jarsigner"
-  -keystore NONE
-  -storetype PKCS11
-  -providerClass sun.security.pkcs11.SunPKCS11
-  -providerArg "${pkcs11_cfg}"
-)
-
-if [[ -f "upload_cert_chain.pem" ]]; then
-  jarsigner_cmd+=(-certchain upload_cert_chain.pem)
-fi
-
-if [[ -n "${_TEMP_PIN_PASS}" ]]; then
-  jarsigner_cmd+=(-storepass:env _TEMP_PIN_PASS)
-else
-  jarsigner_cmd+=(-protected)
-fi
-
-"${jarsigner_cmd[@]}" "${bundle_path}" "${alias_name}"
-
-unset _TEMP_PIN_PASS
-
-echo "Verifying bundle signature..."
-"${JAVA_HOME}/bin/jarsigner" -verify "${bundle_path}"
-
-echo "Android App Bundle successfully signed with hardware identity card."
+output_path="${2:-${base_path}-signed.aab}"
+exec /usr/bin/env -i \
+  "HOME=${REAL_HOME}" \
+  "PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
+  "LANG=en_US.UTF-8" \
+  "LC_ALL=en_US.UTF-8" \
+  "USER=${REAL_USER}" \
+  "LOGNAME=${REAL_USER}" \
+  "TERM=${TERM:-}" \
+  "${signer}" -- "${bundle_path}" "${output_path}"

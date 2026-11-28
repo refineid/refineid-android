@@ -26,7 +26,7 @@ Scripts/install-device.sh        # build, install and launch on the test phone
 hooks use, whatever the calling shell exports; see
 [`doc/process/build-environment.md`](doc/process/build-environment.md).
 
-Release APK (signed with hardware identity card, PIN 2):
+Release APK with Touch ID approval on the maintainer’s Mac:
 
 ```sh
 Scripts/build-release-apk.sh

@@ -24,10 +24,10 @@ colliding and keeps the main checkout pristine for integration.
 1. Update local main: `git checkout main && git pull --ff-only`.
 2. Create the worktree: `git worktree add ../wt/refineid-android-<topic> -b <topic>`.
 3. Copy `local.properties` into the worktree (machine-global SDK path).
-   Copy no secrets: signing credentials live outside every source tree and
-   the build reads them from the secrets home and the Keychain. Releases are
-   still cut from the main checkout only (the release scripts refuse any
-   other branch).
+   Copy no secrets: local Gradle builds use the Android SDK debug key and
+   emit unsigned release artifacts without reading production signing keys.
+   Releases are still cut from the main checkout only (the release scripts
+   refuse any other branch) and sign externally via Touch ID.
 4. Run `Scripts/agent-housekeeping.sh` and act on what it reports.
 
 Gradle and Cargo dependency caches live outside the checkout, and the

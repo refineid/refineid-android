@@ -18,18 +18,23 @@ Play Developer API. It is configured in the `:app` module to:
 
 1. Use a service account for authentication, loaded from the secrets home's `play.properties` (see Configuration).
 2. Default to the `internal` test track for new uploads.
-3. Build and upload Android App Bundles (AAB).
+3. Upload the externally signed Android App Bundle (AAB) from a fresh artifact directory (`--artifact-dir`).
 
 Run the release script:
 ```bash
 ./Scripts/release-play-store.sh
 ```
 
+Google Play validates the bundle signature against the registered **Play upload
+key** (`play`) and re-signs delivered APKs with Google's separate **App Signing
+key**.
+
 ### Direct Website Distribution
 For users who prefer not to use the Play Store or to bypass verification waits,
 a Universal APK is provided. This APK contains native libraries for all
-supported architectures (`arm64-v8a` and `x86_64`) and is signed with the
-developer's hardware identity card (PIN 2). The build script produces
+supported architectures (`arm64-v8a` and `x86_64`) and is signed outside Gradle
+with the **website APK signer** (`website`) after explicit terminal confirmation
+and Touch ID approval. The build script produces
 `app/build/outputs/apk/release/refineid-${versionName}.${buildNumber}.apk`
 (e.g., `refineid-26.8.22.165.apk`).
 
@@ -53,28 +58,19 @@ Both distribution paths share a mandatory verification sequence:
 
 ## Configuration
 
-Release secrets live outside every source tree, in the maintainer's secrets
-home (`~/.signing/refineid/`), with the upload-key password in the macOS
-Keychain; see
-[android-release-secrets.md](https://github.com/refineid/refineid-release/blob/main/releng/android-release-secrets.md).
-The build reads them from there directly:
+The release scripts call `~/.local/bin/refineid-upload-sign` after Gradle
+finishes building an unsigned artifact. The signer selects the `play` upload
+key for `.aab` bundles and the `website` key for direct `.apk` releases, keeping
+the website signer pinned across annual Play upload-key rotations. The Play
+publisher plugin reads `~/.signing/refineid/play.properties` for its service
+account configuration only; Gradle never reads production signing keys or
+passwords.
 
-- `upload-2026-11.keystore`: Play upload key (key alias `upload`); its
-  password comes from the Keychain item `refineid-android-upload-2026-11`.
-  Grant the `security` tool Always Allow for that item, or every build
-  prompts for Keychain access.
-- `play.properties`: Play Publisher plugin configuration; its
-  `serviceAccountCredentials` names the service-account file by absolute path.
-- `play-service-account.json`: Google Play Developer API credentials.
+On the Linux diagnostic builder, `REFINEID_KEYSTORE_PROPERTIES` selects an
+explicit builder identity. The properties file contains `storeFile`,
+`storePassword`, `keyAlias`, and `keyPassword`. A relative `storeFile`
+resolves against the properties file's directory. The local release scripts
+unset this variable before building their unsigned input.
 
-Automated Linux builders without a Keychain set
-`REFINEID_KEYSTORE_PROPERTIES` to an out-of-tree properties file (the
-`storeFile`/`storePassword`/`keyAlias`/`keyPassword` keys) instead; it
-takes precedence over the Keychain lookup. The builder host setup keeps
-that file in `~/secrets/`, outside the checkout. A relative `storeFile`
-resolves against the properties file's own directory.
-
-Without credentials (no Keychain item and no
-`REFINEID_KEYSTORE_PROPERTIES`) the `release` signing config is absent:
-debug builds fall back to the SDK debug key and release builds come out
-unsigned, for hardware signing with the identity card.
+See [Android release signing on macOS](hardware-key-signing.md) for the signing
+workflow and the release engineering runbook.
