@@ -42,3 +42,7 @@ dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
 unwrap_used = "deny"
+
+[patch.crates-io]
+# Use Askama's maintained TOML parser from upstream commit d47daf8.
+askama = { git = "https://github.com/askama-rs/askama.git", rev = "d47daf8767805c0c4dfb456145fc857bfd9c1d2c" }
