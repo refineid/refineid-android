@@ -53,7 +53,10 @@ verify_trusted_node() {
   if [ "${kind}" = "dir" ]; then
     [ -d "${path}" ] || { echo "Error: Expected directory at ${path}." >&2; exit 1; }
   elif [ "${kind}" = "exec" ]; then
-    [ -f "${path}" ] && [ -x "${path}" ] || { echo "Error: Touch ID signer not found or not executable at ${path}." >&2; exit 1; }
+    if [ ! -f "${path}" ] || [ ! -x "${path}" ]; then
+        echo "Error: Touch ID signer not found or not executable at ${path}." >&2
+        exit 1
+    fi
   else
     [ -f "${path}" ] || { echo "Error: Required file not found at ${path}." >&2; exit 1; }
   fi
