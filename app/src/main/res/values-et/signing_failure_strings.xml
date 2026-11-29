@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Petri Koistinen. Licensed under the Apache License, Version 2.0. -->
+<resources>
+    <string name="signing_failed_not_signed">Allkirjastatud dokumenti ei loodud: %1$s.</string>
+    <string name="signing_failed_signature_made">Allkiri loodi, kuid %1$s.</string>
+    <string name="signing_failed_not_saved">Dokument allkirjastati, kuid %1$s.</string>
+    <string name="signing_outcome_discarded">Allkirjastatud dokumenti ei loodud ja midagi ei salvestatud.</string>
+    <string name="signing_outcome_not_saved">Allkirjastatud dokument jäeti salvestamata.</string>
+    <string name="signing_outcome_partly_saved">Osa allkirjastatud dokumentidest salvestati; ülejäänud jäid salvestamata.</string>
+    <string name="signing_frame_validation_material">pikaajalise valideerimise materjali ei saanud koguda: %1$s</string>
+    <string name="signing_cause_signer_revoked">allkirjastamissertifikaat on tühistatud</string>
+    <string name="signing_cause_validation_services_unreachable">valideerimisteenustega ei saadud ühendust</string>
+    <string name="signing_cause_signature_timestamp_failed">kehtivat allkirja ajatemplit ei saadud</string>
+    <string name="signing_cause_internal_error">ilmnes sisemine viga</string>
+    <string name="signing_cause_card_not_ready">allkirjastamiseks valmis kaart puudub</string>
+    <string name="signing_cause_card_unreachable">kaardiga ei saadud ühendust</string>
+    <string name="signing_cause_card_connection_lost">ühendus kaardiga katkes</string>
+    <string name="signing_cause_pin2_low_attempts">allkirja-PIN&#160;2 jaoks on jäänud üks katse, seega RefineID ei kasutanud seda</string>
+    <string name="signing_cause_pin2_invalid_form">sisestatud allkirja-PIN&#160;2 vorming ei ole kehtiv</string>
+    <string name="signing_cause_pin2_verification_rejected">kaart ei võtnud allkirja-PIN&#160;2 kontrollimist vastu</string>
+    <string name="signing_cause_certificate_unreadable">kaardi allkirjastamissertifikaati ei saanud lugeda</string>
+    <string name="signing_cause_certificate_mismatch">kaardi võti ei vasta selle sertifikaadile</string>
+    <string name="signing_cause_key_unsupported">kaardi allkirjastamisvõtme tüüpi ei saa see rakendus kasutada</string>
+    <string name="signing_cause_card_refused_signing">kaart keeldus allkirjastamisest</string>
+    <string name="signing_cause_signature_not_verified">kaardi loodud allkirja kontrollimine ebaõnnestus</string>
+    <string name="signing_cause_secure_channel_refused">kaart keeldus turvalisest ühendusest</string>
+    <string name="signing_cause_card_not_activated">kaardi PIN-koode ei ole aktiveeritud</string>
+    <string name="signing_cause_organization_card_not_read">organisatsioonikaarti ei ole veel loetud</string>
+    <string name="signing_cause_file_unreadable">faili ei saanud lugeda</string>
+    <string name="signing_cause_timestamp_settings_unreadable">ajatempliteenuse seadeid ei saanud lugeda</string>
+    <string name="signing_cause_file_not_written">allkirjastatud faili ei saanud valitud asukohta kirjutada</string>
+    <string name="signing_action_network">Kontrolli võrguühendust ja allkirjasta uuesti.</string>
+    <string name="signing_action_sign_again">Allkirjasta uuesti.</string>
+    <string name="signing_action_card_issuer">Võta ühendust kaardi väljaandjaga.</string>
+    <string name="signing_action_timestamp_authority">Kontrolli ajatempliteenuse seadeid ja allkirjasta uuesti.</string>
+    <string name="signing_action_hold_card">Hoia kaarti paigal telefoni vastas ja allkirjasta uuesti.</string>
+    <string name="signing_action_present_card">Aseta kaart lugejasse ja allkirjasta uuesti.</string>
+    <string name="signing_action_reset_pin2">Lähtesta allkirja-PIN&#160;2 kaardi halduses PUK-koodiga.</string>
+    <string name="signing_action_enter_pin2">Sisesta allkirja-PIN&#160;2 uuesti.</string>
+    <string name="signing_action_activate_card">Aktiveeri kaart esmalt kaardi halduses.</string>
+    <string name="signing_action_read_organization_card">Loe organisatsioonikaart esmalt põhi-PIN&#160;1 abil.</string>
+    <string name="signing_action_choose_file_again">Vali fail uuesti.</string>
+    <string name="signing_action_choose_other_location">Allkirjasta uuesti ja vali teine asukoht.</string>
+    <string name="signing_action_report">Allkirjasta uuesti; kui viga kordub, teata sellest.</string>
+    <string name="signing_action_other_card">Kasuta teist kaarti.</string>
+</resources>

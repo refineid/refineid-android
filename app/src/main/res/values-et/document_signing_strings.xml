@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="choose_documents">Vali dokumendid</string>
+    <string name="add_file">Lisa fail</string>
+    <string name="signing_progress">Allkirjastamine %1$d/%2$d…</string>
+    <string name="saving_progress">Salvestamine %1$d/%2$d…</string>
+    <string name="sign_pdf_single">Allkirjasta dokument (PDF)</string>
+    <string name="sign_pdf_multiple">Allkirjasta dokumendid (PDF)</string>
+    <string name="sign_container">Allkirjasta ümbrik (ASiC-E)</string>
+    <string name="saving">Salvestamine</string>
+    <string name="hold_card">Hoia oma ID-kaarti telefoni kaardilugeja vastas</string>
+    <string name="finalizing_signature">Allkirja lõpuleviimine…</string>
+    <string name="no_card">Loetavat ID-kaarti ei leitud</string>
+    <string name="card_left_before_read">Kaart eemaldati enne lugemist</string>
+    <string name="organization_card_read_first">Loe esmalt organisatsioonikaart põhi-PIN&#160;1 abil</string>
+    <string name="signed_cert_revoked">Allkirjastamissertifikaat on tühistatud — kehtivat allkirja pole</string>
+    <string name="document_valid">Dokument on muutmata — tühistusnimekirja ei kontrollitud</string>
+    <string name="document_valid_revocation_checked">Dokument on muutmata — tühistusnimekiri kontrollitud</string>
+    <string name="document_invalid">Vigane allkiri</string>
+    <string name="document_unsigned">Allkirja ei leitud</string>
+    <string name="document_malformed">Loetamatu allkiri</string>
+    <string name="document_anchors_unavailable">Usaldusnimekirjad ei ole saadaval</string>
+    <string name="document_signature_ordinal">Allkiri %1$d</string>
+    <string name="document_partial_coverage">Katab ainult osa dokumendist</string>
+    <string name="signature_details_signer">Allkirjastaja</string>
+    <string name="signature_details_time">Aeg</string>
+    <string name="signature_status_valid">Kehtiv</string>
+    <string name="signature_status_invalid">Vigane</string>
+    <string name="signature_status_trusted">Usaldusväärne</string>
+</resources>

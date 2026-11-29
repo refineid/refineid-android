@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="section_document">Dokument</string>
+    <string name="read_identity_card">Loe kaart</string>
+    <string name="no_card_in_reader">Kaarti pole lugejas</string>
+    <string name="usb_reader">USB-lugeja</string>
+    <string name="not_connected">Pole ühendatud</string>
+    <string name="permission_required">Luba on vajalik</string>
+    <string name="access_failed">Juurdepääs ebaõnnestus</string>
+    <string name="checking">Kontrollimine</string>
+    <string name="error">Viga</string>
+    <string name="ready">Valmis</string>
+    <string name="allow">Luba</string>
+    <string name="retry">Proovi uuesti</string>
+    <string name="card" tools:ignore="DuplicateStrings">Kaart</string>
+    <string name="on">Sees</string>
+    <string name="off">Väljas</string>
+    <string name="turn_on">Lülita sisse</string>
+    <string name="card_recognized">Kaart tuvastatud</string>
+    <string name="card_not_supported">Kaarti ei toetata</string>
+    <string name="can">Kaardi juurdepääsunumber (CAN)</string>
+    <string name="sign_in">Logi sisse</string>
+    <string name="unlock">Ava</string>
+    <string name="wrong_can" tools:ignore="Typos">Vale CAN</string>
+    <string name="access_number_required" tools:ignore="Typos">CAN on nõutav</string>
+    <string name="card_primed">Kaart salvestatud puudutuseks</string>
+    <string name="forget">Unusta</string>
+    <string name="present">Kohal</string>
+    <string name="not_present">Puudub</string>
+    <string name="authentication">Isikutuvastus</string>
+    <string name="sign">Allkirjasta</string>
+    <string name="verify">Kontrolli</string>
+    <string name="back">Tagasi</string>
+    <string name="browser">Brauser</string>
+    <string name="timestamp_authorities">Ajatempliteenused</string>
+    <string name="cancel">Loobu</string>
+    <string name="signature">Allkiri</string>
+    <string name="ok">OK</string>
+    <string name="signing">Allkirjastamine</string>
+    <string name="signed">Allkirjastatud</string>
+    <string name="wrong_pin">Vale PIN</string>
+    <string name="pin_attempts_left" tools:ignore="PluralsCandidate">Katseid jäänud: %1$d</string>
+    <string name="unavailable">Pole saadaval</string>
+    <string name="card_not_found">Kaarti ei leitud</string>
+    <string name="pin_invalid">Vigane PIN</string>
+    <string name="pin_refused">Kaart keeldus PIN-koodist</string>
+    <string name="card_read_failed">Kaarti ei saanud lugeda</string>
+    <string name="pair_computer">Kaugkasutus</string>
+    <string name="section_identity">Identiteet</string>
+    <string name="forget_identity">Unusta identiteet</string>
+    <string name="pairing_failed">Sidumine ebaõnnestus</string>
+    <string name="pairing_code">Sidumiskood</string>
+    <string name="pairing_code_not_accepted">Sidumiskoodi ei võetud vastu.</string>
+    <string name="no_phone_in_pairing_mode">Sidumisrežiimis telefoni ei leitud.</string>
+    <string name="phone_unreachable">Telefoniga ei saanud ühendust. Kontrolli, et telefon ja see seade oleksid samas võrgus.</string>
+    <string name="pairing_ended_incomplete">Sidumine lõppes enne valmimist.</string>
+    <string name="phone_forgot_computer">%1$s unustas selle arvuti.</string>
+    <string name="hold_card_against_back">Hoia ID-kaarti telefoni tagakülje vastas.</string>
+    <string name="connect_id_card">Ühenda ID-kaart</string>
+    <string name="card_pins">PIN-koodid</string>
+    <string name="pin1">Põhi-PIN&#160;1</string>
+    <string name="pin2">Allkirja-PIN&#160;2</string>
+    <string name="change_pin1">Muuda põhi-PIN&#160;1</string>
+    <string name="change_pin2">Muuda allkirja-PIN&#160;2</string>
+    <string name="reset_pin1">Lähtesta põhi-PIN&#160;1</string>
+    <string name="reset_pin2">Lähtesta allkirja-PIN&#160;2</string>
+    <string name="activate_card">Aktiveeri kaart</string>
+    <string name="identity_card_activation">ID-kaardi aktiveerimine</string>
+    <string name="organisation_card_activation">Organisatsioonikaardi aktiveerimine</string>
+    <string name="current_pin1">Praegune põhi-PIN&#160;1</string>
+    <string name="current_pin2">Praegune allkirja-PIN&#160;2</string>
+    <string name="new_pin1">Uus põhi-PIN&#160;1</string>
+    <string name="new_pin2">Uus allkirja-PIN&#160;2</string>
+    <string name="new_pin1_again">Põhi-PIN&#160;1 uuesti</string>
+    <string name="new_pin2_again">Allkirja-PIN&#160;2 uuesti</string>
+    <string name="puk_code">PUK</string>
+    <string name="activation_pin">Aktiveerimis-PIN</string>
+    <string name="pin_changed_success">%1$s on muudetud</string>
+    <string name="pin_reset_success">%1$s on lähtestatud</string>
+    <string name="card_activated_success">Kaart on edukalt aktiveeritud.</string>
+    <string name="confirm_change_title">Kinnita %1$s muutmine</string>
+    <string name="confirm_reset_title">Kinnita %1$s lähtestamine</string>
+    <string name="confirm_activation_title">Kinnita kaardi aktiveerimine</string>
+    <string name="confirm_pin_change_warning" tools:ignore="PluralsCandidate">Vale praegune %1$s kulutab ühe katse. Katseid jäänud: %2$d.</string>
+    <string name="confirm_pin_reset_warning" tools:ignore="PluralsCandidate">Vale %1$s kulutab ühe katse. Katseid jäänud: %2$d.</string>
+    <string name="proceed">Jätka</string>
+    <string name="spent_attempts_notice" tools:ignore="PluralsCandidate">%1$s: jäänud %2$d/%3$d katset.</string>
+    <string name="refuse_low_attempts_pin">RefineID ei kasuta koodi viimasel katsel. Uue koodi saab siin määrata PUK-koodiga.</string>
+    <string name="refuse_low_attempts_puk">RefineID ei kasuta viimast PUK-katset.</string>
+    <string name="rapp_retry_floor">RefineID ei kasuta PIN-koodi viimasel katsel. PUK-koodiga saab määrata uue PIN-koodi.</string>
+    <string name="pin2_change_required_before_signing">Muuda allkirja-PIN&#160;2, et saaksid dokumente allkirjastada.</string>
+    <string name="pin1_blocked">Põhi-PIN&#160;1 on blokeeritud\nLähtesta põhi-PIN&#160;1 oma PUK-koodiga.</string>
+    <string name="pin2_blocked">Allkirja-PIN&#160;2 on blokeeritud\nLähtesta allkirja-PIN&#160;2 oma PUK-koodiga.</string>
+    <string name="puk_reported_blocked">Kaart teatab, et PUK on blokeeritud.\nVäljaandjalt saadud koodi saab siiski proovida: kaart otsustab ega kuluta katseid.</string>
+    <string name="diagnostics">Diagnostika</string>
+    <string name="refresh">Värskenda</string>
+    <string name="copy_report">Kopeeri raport</string>
+    <string name="report_copied">Diagnostikaraport kopeeriti lõikelauale</string>
+    <string name="clear_logs">Tühjenda logid</string>
+    <string name="card_not_activated">Kaart pole aktiveeritud</string>
+    <string name="card_transport_usb">USB-kaart</string>
+    <string name="card_transport_nfc">Kontaktivaba kaart</string>
+    <string name="card_switch_reader">Vaheta lugejat</string>
+    <string name="show_pin">Kuva PIN</string>
+    <string name="hide_pin">Peida PIN</string>
+    <string name="show_can" tools:ignore="Typos">Kuva CAN</string>
+    <string name="hide_can" tools:ignore="Typos">Peida CAN</string>
+    <string name="pins_do_not_match">PIN-koodid ei ühti</string>
+    <string name="digit_count_hint" tools:ignore="PluralsCandidate">%1$d numbrit</string>
+    <string name="digit_range_hint" tools:ignore="PluralsCandidate">%1$d–%2$d numbrit</string>
+    <string name="half_activated_pin1_needed">Allkirja-PIN&#160;2 on juba aktiveeritud. Sisesta aktiveerimis-PIN, et aktiveerida põhi-PIN&#160;1.</string>
+    <string name="half_activated_pin2_needed">Põhi-PIN&#160;1 on juba aktiveeritud. Sisesta aktiveerimis-PIN, et aktiveerida allkirja-PIN&#160;2.</string>
+    <string name="confirm_activation_dialog_msg_both">Aktiveerid nii põhi-PIN&#160;1 kui ka allkirja-PIN&#160;2. Need jõustuvad kohe. Veendu, et oled need meelde jätnud või üles kirjutanud.</string>
+    <string name="confirm_activation_dialog_msg_single">Aktiveerid puuduva %1$s. See jõustub kohe. Veendu, et oled selle meelde jätnud või üles kirjutanud.</string>
+    <string name="paired_devices">Seotud arvutid</string>
+    <string name="card_remote_access">Kaardi kaugkasutus</string>
+    <string name="remote_requests_channel">Taotlused</string>
+    <string name="remote_authentication_request">%1$s taotleb sisselogimist sinu ID-kaardiga.</string>
+    <string name="remote_signature_request">%1$s taotleb allkirja.</string>
+    <string name="remote_card_needed">%1$s vajab sinu ID-kaarti.</string>
+    <string name="rapp_prompt_authenticate">%1$s palub sul oma isikut tõendada.</string>
+    <string name="rapp_prompt_sign_document">%1$s palub sul allkirjastada dokumendi %2$s.</string>
+    <string name="rapp_prompt_sign">%1$s palub sul allkirjastada.</string>
+    <string name="insert_card_into_reader">Sisesta oma ID-kaart lugejasse.</string>
+    <string name="card_reading_hold_still">Kaardi lugemine. Hoia seda paigal.</string>
+    <string name="card_contact_lost">Ühendus kaardiga katkes. Hoia kaarti uuesti telefoni vastas.</string>
+    <string name="card_found_enter_can" tools:ignore="Typos">Kaart leitud. Sisesta selle CAN.</string>
+    <string name="organization_card_found_enter_pin1">Organisatsioonikaart leitud. Sisesta põhi-PIN&#160;1.</string>
+    <string name="wrong_pin1">Vale põhi-PIN&#160;1</string>
+    <string name="card_problem_no_known_kind">Kaarti ei toetata: see ei ole ID-kaart ega organisatsioonikaart.</string>
+    <string name="card_problem_access_file_refused">Kaarti ei toetata: kaart keeldus juurdepääsufaili lugemisest.</string>
+    <string name="card_problem_access_file_malformed">Kaarti ei toetata: selle juurdepääsufail on vigane.</string>
+    <string name="allow_notifications">Luba teavitused</string>
+    <plurals name="remote_signature_request_many">
+        <item quantity="one">%1$s taotleb %2$d allkirja.</item>
+        <item quantity="other">%1$s taotleb %2$d allkirja.</item>
+    </plurals>
+    <string name="browser_go">Mine</string>
+    <string name="browser_more">Veel</string>
+    <string name="browser_copy_link">Kopeeri link</string>
+    <string name="browser_share">Jaga</string>
+    <string name="browser_open_external">Ava brauseris</string>
+    <string name="browser_link">Link</string>
+    <string name="browser_client_cert_title">Kas esitada sertifikaat?</string>
+    <string name="browser_client_cert_prompt">%1$s küsib sinu isikutuvastussertifikaati.</string>
+</resources>
