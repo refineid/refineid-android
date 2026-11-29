@@ -661,7 +661,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 [[package]]
 name = "refineid-rapp"
 version = "26.11.28"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#103a669fc2285cca758dcdbb0fcb794189efd248"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#ff709c2d566ab1bc7e9608de167b58125b8cf7a9"
 dependencies = [
  "chacha20poly1305",
  "curve25519-dalek",
