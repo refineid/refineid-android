@@ -52,7 +52,10 @@ verify_trusted_node() {
   if [ "${kind}" = "dir" ]; then
     [ -d "${path}" ] || { echo "Error: Expected directory at ${path}." >&2; exit 1; }
   else
-    [ -f "${path}" ] && [ -x "${path}" ] || { echo "Error: Touch ID signer not found or not executable at ${path}." >&2; exit 1; }
+    if [ ! -f "${path}" ] || [ ! -x "${path}" ]; then
+        echo "Error: Touch ID signer not found or not executable at ${path}." >&2
+        exit 1
+    fi
   fi
   node_uid=$(/usr/bin/stat -f '%u' "${path}" 2>/dev/null || stat -c '%u' "${path}")
   node_mode=$(/usr/bin/stat -f '%Lp' "${path}" 2>/dev/null || stat -c '%a' "${path}")
