@@ -67,6 +67,7 @@ class DocumentSigningFailureTest {
         assertTrue(ENGLISH.texts.getValue("pin2").contains(NO_BREAK_SPACE))
         assertEquals("Allekirjoitustunnusluku" + NO_BREAK_SPACE + "2", FINNISH.texts.getValue("pin2"))
         assertEquals("Signaturkod" + NO_BREAK_SPACE + "2", SWEDISH.texts.getValue("pin2"))
+        assertEquals("Allkirja-PIN" + NO_BREAK_SPACE + "2", ESTONIAN.texts.getValue("pin2"))
     }
 
     private fun assertReadableEverywhere(failure: DocumentSigningFailure) {
@@ -124,7 +125,8 @@ class DocumentSigningFailureTest {
         val ENGLISH = Locale("values")
         val FINNISH = Locale("values-fi")
         val SWEDISH = Locale("values-sv")
-        val LOCALES = listOf(ENGLISH, FINNISH, SWEDISH)
+        val ESTONIAN = Locale("values-et")
+        val LOCALES = listOf(ENGLISH, FINNISH, SWEDISH, ESTONIAN)
 
         fun strings(file: File): List<Pair<String, String>> {
             val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)

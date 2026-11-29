@@ -1,0 +1,8 @@
+RefineID võimaldab kasutada Soome ID-kaarti ja Digi- ja Rahvastikuandmete Ameti (DVV) kodanikusertifikaate otse Android-seadmes kas kontaktivaba lugemise (NFC) või välise USB-kaardilugejaga.
+
+Peamised funktsioonid:
+• Tugev elektrooniline isikutuvastus (põhi-PIN 1) veebiteenustes
+• Õiguslikult siduv kvalifitseeritud e-allkiri (allkirja-PIN 2 / QES)
+• Kaardi sertifikaatide kontroll
+• Nii kontaktivaba NFC-lugemise kui ka juhtmega USB CCID lugejate tugi
+• Täielikult seadmesisene krüptograafia ja range privaatsuskaitse – isikuandmeid ei koguta ega saadeta RefineID serveritesse
