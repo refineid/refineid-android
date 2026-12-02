@@ -47,6 +47,9 @@ internal class PasskeyCeremonyActivity : Activity() {
     private var createdOptions: PasskeyCreationOptions? = null
     private var assertedOptions: PasskeyAssertionOptions? = null
     private var clientDataHash: ClientDataHash? = null
+    private var clientDataJson: String? = null
+    private var declaredOriginText: String? = null
+    private var callerPackage: String? = null
     private var origin: PasskeyOrigin? = null
     private var isCreate = false
 
@@ -154,7 +157,10 @@ internal class PasskeyCeremonyActivity : Activity() {
         getRequest: ProviderGetCredentialRequest?,
     ): PasskeyOrigin? {
         val caller = createRequest?.callingAppInfo ?: getRequest?.callingAppInfo ?: return null
-        return PasskeyPrivilegedCallers.origin(this, caller)?.let(PasskeyOrigin::of)
+        val declared = PasskeyPrivilegedCallers.origin(this, caller) ?: return null
+        declaredOriginText = declared
+        callerPackage = caller.packageName
+        return PasskeyOrigin.of(declared)
     }
 
     private fun publicKeyOption(request: ProviderGetCredentialRequest): GetPublicKeyCredentialOption? =
@@ -162,6 +168,18 @@ internal class PasskeyCeremonyActivity : Activity() {
 
     private fun parseOptions(json: String): Boolean {
         val declaredOrigin = origin ?: return false
+        clientDataJson =
+            PasskeyClientData
+                .of(
+                    json,
+                    declaredOriginText,
+                    callerPackage,
+                    clientDataHash ?: return false,
+                    if (isCreate) PasskeyClientData.Kind.CREATE else PasskeyClientData.Kind.GET,
+                )?.use(PasskeyClientData::serialized)
+        if (clientDataJson == null) {
+            return false
+        }
         return if (isCreate) {
             createdOptions = PasskeyRequestOptions.creation(json, declaredOrigin)
             createdOptions != null
@@ -270,11 +288,17 @@ internal class PasskeyCeremonyActivity : Activity() {
             return
         }
         custody.keep(retention, digits)
+        val clientData = clientDataJson
+        if (clientData == null) {
+            submission.close()
+            onMain { show(R.string.card_read_failed) }
+            return
+        }
         service.requestAuthenticationCertificate { certificate ->
             val outcome =
                 certificate?.let { held ->
                     try {
-                        PasskeyCeremonyResponses.registration(held, options)
+                        PasskeyCeremonyResponses.registration(held, options, clientData)
                     } finally {
                         held.close()
                     }
@@ -333,6 +357,7 @@ internal class PasskeyCeremonyActivity : Activity() {
                             held,
                             options,
                             hash,
+                            clientDataJson ?: return@let null,
                             handleStore::read,
                         ) { algorithm, digest ->
                             when (

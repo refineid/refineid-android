@@ -6,10 +6,8 @@ import org.json.JSONObject
 import java.util.Base64
 
 /**
- * The credential JSON a provider returns. A provider that obtained an origin
- * signs the client data hash the platform supplied, and only the caller knows
- * the bytes it hashed, so `clientDataJSON` carries a placeholder the caller
- * replaces.
+ * The credential JSON a provider returns. `clientDataJSON` is the serialization
+ * whose hash the platform supplied and the card signed over.
  */
 internal object PasskeyResponse {
     private const val ID_KEY = "id"
@@ -26,19 +24,17 @@ internal object PasskeyResponse {
     private const val TRANSPORTS_KEY = "transports"
     private const val TRANSPORT_INTERNAL = "internal"
 
-    /** The caller replaces this value with the client data it hashed. */
-    private const val CLIENT_DATA_PLACEHOLDER = "{}"
-
     /** A `none`-attestation registration response for the derived credential identifier. */
     fun creation(
         credentialId: ByteArray,
         attestationObject: ByteArray,
+        serializedClientData: String,
     ): String =
         credential(credentialId)
             .put(
                 RESPONSE_KEY,
                 JSONObject()
-                    .put(CLIENT_DATA_JSON_KEY, placeholderClientData())
+                    .put(CLIENT_DATA_JSON_KEY, encodeClientData(serializedClientData))
                     .put(ATTESTATION_OBJECT_KEY, encodeBase64Url(attestationObject))
                     .put(TRANSPORTS_KEY, JSONArray().put(TRANSPORT_INTERNAL)),
             ).toString()
@@ -48,11 +44,12 @@ internal object PasskeyResponse {
         credentialId: ByteArray,
         authenticatorData: ByteArray,
         signature: ByteArray,
+        serializedClientData: String,
         userHandle: ByteArray?,
     ): String {
         val response =
             JSONObject()
-                .put(CLIENT_DATA_JSON_KEY, placeholderClientData())
+                .put(CLIENT_DATA_JSON_KEY, encodeClientData(serializedClientData))
                 .put(AUTHENTICATOR_DATA_KEY, encodeBase64Url(authenticatorData))
                 .put(SIGNATURE_KEY, encodeBase64Url(signature))
         if (userHandle != null && userHandle.isNotEmpty()) {
@@ -60,6 +57,9 @@ internal object PasskeyResponse {
         }
         return credential(credentialId).put(RESPONSE_KEY, response).toString()
     }
+
+    /** The client data as the response carries it: its bytes, base64url encoded. */
+    private fun encodeClientData(serialized: String): String = encodeBase64Url(serialized.toByteArray(Charsets.UTF_8))
 
     /** Base64url without padding, the encoding every WebAuthn field uses. */
     fun encodeBase64Url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
@@ -70,6 +70,4 @@ internal object PasskeyResponse {
             .put(RAW_ID_KEY, encodeBase64Url(credentialId))
             .put(TYPE_KEY, PUBLIC_KEY_TYPE)
             .put(CLIENT_EXTENSION_RESULTS_KEY, JSONObject())
-
-    private fun placeholderClientData(): String = encodeBase64Url(CLIENT_DATA_PLACEHOLDER.toByteArray(Charsets.UTF_8))
 }

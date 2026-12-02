@@ -37,6 +37,7 @@ internal object PasskeyCeremonyResponses {
     fun registration(
         certificate: NativeAuthenticationCertificate,
         options: PasskeyCreationOptions,
+        serializedClientData: String,
     ): PasskeyRegistrationOutcome {
         val spki = publicKeySpki(certificate) ?: return PasskeyRegistrationOutcome.CardUnreadable
         val coseKey = PasskeyCosePublicKey.fromSpki(spki) ?: return PasskeyRegistrationOutcome.CardUnreadable
@@ -48,7 +49,11 @@ internal object PasskeyCeremonyResponses {
             PasskeyProtocol.attestedAuthenticatorData(options.relyingPartyId, credentialId, coseKey)
         return PasskeyRegistrationOutcome.Registered(
             PasskeyRegistration(
-                PasskeyResponse.creation(credentialId, PasskeyProtocol.noneAttestationObject(authenticatorData)),
+                PasskeyResponse.creation(
+                    credentialId,
+                    PasskeyProtocol.noneAttestationObject(authenticatorData),
+                    serializedClientData,
+                ),
                 credentialId,
             ),
         )
@@ -63,6 +68,7 @@ internal object PasskeyCeremonyResponses {
         certificate: NativeAuthenticationCertificate,
         options: PasskeyAssertionOptions,
         clientDataHash: ClientDataHash,
+        serializedClientData: String,
         userHandle: (ByteArray) -> ByteArray?,
         sign: (PasskeyAlgorithm, ByteArray) -> ByteArray?,
     ): String? {
@@ -77,7 +83,13 @@ internal object PasskeyCeremonyResponses {
         val message = PasskeyProtocol.signatureMessage(authenticatorData, clientDataHash)
         val digest = MessageDigest.getInstance(coseKey.algorithm.signing.digest.jcaName).digest(message)
         val signature = sign(coseKey.algorithm, digest) ?: return null
-        return PasskeyResponse.assertion(credentialId, authenticatorData, signature, userHandle(credentialId))
+        return PasskeyResponse.assertion(
+            credentialId,
+            authenticatorData,
+            signature,
+            serializedClientData,
+            userHandle(credentialId),
+        )
     }
 
     /** The public key of the card's authentication certificate. */

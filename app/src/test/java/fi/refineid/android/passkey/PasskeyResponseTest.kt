@@ -13,7 +13,7 @@ class PasskeyResponseTest {
     fun `a registration response names the credential and carries the attestation`() {
         val credentialId = "derived-credential".toByteArray(Charsets.UTF_8)
         val attestationObject = "attestation".toByteArray(Charsets.UTF_8)
-        val json = JSONObject(PasskeyResponse.creation(credentialId, attestationObject))
+        val json = JSONObject(PasskeyResponse.creation(credentialId, attestationObject, CLIENT_DATA))
         assertEquals("public-key", json.getString("type"))
         assertEquals(PasskeyResponse.encodeBase64Url(credentialId), json.getString("id"))
         assertEquals(PasskeyResponse.encodeBase64Url(credentialId), json.getString("rawId"))
@@ -22,7 +22,7 @@ class PasskeyResponseTest {
             PasskeyResponse.encodeBase64Url(attestationObject),
             response.getString("attestationObject"),
         )
-        assertEquals("{}", String(decode(response.getString("clientDataJSON")), Charsets.UTF_8))
+        assertEquals(CLIENT_DATA, String(decode(response.getString("clientDataJSON")), Charsets.UTF_8))
     }
 
     @Test
@@ -33,6 +33,7 @@ class PasskeyResponseTest {
                     credentialId = "derived-credential".toByteArray(Charsets.UTF_8),
                     authenticatorData = "authenticator-data".toByteArray(Charsets.UTF_8),
                     signature = "signature".toByteArray(Charsets.UTF_8),
+                    serializedClientData = CLIENT_DATA,
                     userHandle = null,
                 ),
             )
@@ -48,6 +49,7 @@ class PasskeyResponseTest {
                     credentialId = "derived-credential".toByteArray(Charsets.UTF_8),
                     authenticatorData = "authenticator-data".toByteArray(Charsets.UTF_8),
                     signature = "signature".toByteArray(Charsets.UTF_8),
+                    serializedClientData = CLIENT_DATA,
                     userHandle = handle,
                 ),
             )
@@ -57,4 +59,10 @@ class PasskeyResponseTest {
     }
 
     private fun decode(text: String): ByteArray = Base64.getUrlDecoder().decode(text)
+
+    private companion object {
+        private const val CLIENT_DATA =
+            "{\"type\":\"webauthn.create\",\"challenge\":\"challenge\"," +
+                "\"origin\":\"https://example.test\",\"crossOrigin\":false}"
+    }
 }
