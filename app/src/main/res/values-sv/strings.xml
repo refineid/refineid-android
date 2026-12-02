@@ -146,5 +146,4 @@ En kod från utfärdaren kan ändå prövas: kortet avgör och förbrukar inget.
     <string name="browser_forward">Framåt</string>
     <string name="browser_reload">Ladda om</string>
     <string name="browser_secure">Skyddad</string>
-    <string name="passkey_provider_label">RefineID-passnycklar</string>
 </resources>

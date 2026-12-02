@@ -145,5 +145,4 @@
     <string name="browser_forward">Edasi</string>
     <string name="browser_reload">Laadi uuesti</string>
     <string name="browser_secure">Turvaline</string>
-    <string name="passkey_provider_label">RefineID pääsuvõtmed</string>
 </resources>
