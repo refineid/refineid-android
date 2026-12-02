@@ -120,16 +120,33 @@ party bound into `clientDataHash`.
   Asset Links, which requires the relying party to publish `assetlinks.json`
   for the calling app. That is not available for arbitrary sites.
 
+A system browser is the vehicle that does work. Chrome on Android 14 and later
+routes website WebAuthn to Credential Manager, which offers every enabled
+provider, third-party ones included; Chrome's release notes for that change
+state that passkeys from all providers are displayed by Credential Manager on
+Android 14 and later. The browser does not have to list the provider for this
+in Chromium; the provider has to recognise the browser as a privileged caller,
+which is the allowlist above.
+
 Observed on 2026-12-02 (SM-S901B, Android 16): Chrome performed a WebAuthn
 create through Google Play Services' FIDO2 API and answered `28 Device
-ineligible`; it never bound this provider. The in-app browser is this app, so a
-request from it carries no origin it could set. Whether the system treats
-WebView's browser-level WebAuthn as a privileged caller is unverified.
+ineligible`; it never bound this provider. The probe page ran on a localhost
+origin behind `adb reverse`, so the observation records Chrome's
+Play-services FIDO2 path and says nothing about what Chrome does with an
+`https` origin.
 
-Consequence: registration and assertion for arbitrary sites through a
-third-party credential provider are blocked for this app until the owner
-decides how to proceed. The card-backed protocol layer is built and tested
-independently of that decision (`app/src/main/java/fi/refineid/android/passkey`).
+The in-app browser is this app, so a request from it carries no origin it could
+set. Whether the system treats WebView's browser-level WebAuthn as a
+privileged caller is unverified.
+
+Consequence: capability does not block this. The remaining gate is an owner
+decision on the privileged-caller allowlist -- which browser packages and
+signing-certificate fingerprints RefineID trusts to report an origin, and
+whether it adopts the allowlist Google publishes for Google Password Manager
+or names fingerprints itself. This repository forbids shipping a fingerprint
+without that decision. The card-backed protocol layer is built and tested
+independently of it
+(`app/src/main/java/fi/refineid/android/passkey`).
 
 ## 6. Control structure
 
@@ -206,9 +223,10 @@ no PIN custody rule; the card's signing and PIN handling are reused as they are.
    a passkey. This decides whether the WebView at browser level reaches a
    third-party provider; if it does not, the feature is limited to apps that
    call Credential Manager directly and the outcome is reported as such.
-2. **Registration and assertion** against a test relying party, observed on a
-   physical device with the card, including a wrong PIN and a removed card.
-   Not started: section 5a blocks it.
+2. **Registration and assertion** against a test relying party in Chrome,
+   observed on a physical device with the card, including a wrong PIN and a
+   removed card. Starts once the owner settles the privileged-caller allowlist
+   (section 5a).
 3. **Assertion on a second device with the same card**, to prove the derived
    identifier needs nothing from the first phone.
 
