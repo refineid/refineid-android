@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.NFC" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The in-app browser asks Credential Manager on a page's behalf (ADR 0051). -->
+    <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_SET_ORIGIN" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Android 17 gates the local network: the stream's mDNS record and its connections (ADR 0041). -->
@@ -47,6 +49,15 @@
              Android 16 or later ignore the request and lay the screen out as the
              platform prefers (design record 0045), so lint's discouraged-API finding
              is accepted here. -->
+        <!-- One passkey ceremony: offered by the provider, launched by Credential
+             Manager through its pending intent, so it is not exported. -->
+        <activity
+            android:name=".passkey.PasskeyCeremonyActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- nosemgrep: java.android.security.exported_activity.exported_activity -->
         <activity
             android:name=".MainActivity"

@@ -1,0 +1,310 @@
+// Copyright 2026 Petri Koistinen. Licensed under the Apache License, Version 2.0.
+package fi.refineid.android.passkey
+
+import android.app.Activity
+import android.graphics.Color
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.provider.PendingIntentHandler
+import androidx.credentials.provider.ProviderCreateCredentialRequest
+import androidx.credentials.provider.ProviderGetCredentialRequest
+import fi.refineid.android.R
+import fi.refineid.android.RefineIdApplication
+import fi.refineid.android.core.AuthenticationCardService
+import fi.refineid.android.core.AuthenticationSignResult
+import fi.refineid.android.core.Pin1Submission
+import fi.refineid.android.core.Pin1VerificationResult
+
+/**
+ * One passkey ceremony: the site Credential Manager named, the card's
+ * authentication key, and PIN 1. A registration returns the card's public key
+ * in a `none` attestation; an assertion has the card sign the authenticator
+ * data and the platform's client data hash. The private key never leaves the
+ * card and PIN 1 never leaves this screen.
+ */
+internal class PasskeyCeremonyActivity : Activity() {
+    private lateinit var message: TextView
+    private lateinit var pinField: EditText
+
+    private var createdOptions: PasskeyCreationOptions? = null
+    private var assertedOptions: PasskeyAssertionOptions? = null
+    private var clientDataHash: ClientDataHash? = null
+    private var origin: PasskeyOrigin? = null
+    private var isCreate = false
+
+    private val handleStore by lazy { PasskeyHandleStore(this) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val createRequest = PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent)
+        val getRequest =
+            if (createRequest == null) {
+                PendingIntentHandler.retrieveProviderGetCredentialRequest(intent)
+            } else {
+                null
+            }
+        origin = resolveOrigin(createRequest, getRequest)
+        val requestJson =
+            when {
+                createRequest != null -> {
+                    isCreate = true
+                    (createRequest.callingRequest as? CreatePublicKeyCredentialRequest)?.requestJson
+                }
+
+                getRequest != null -> {
+                    publicKeyOption(getRequest)?.requestJson
+                }
+
+                else -> {
+                    null
+                }
+            }
+        if (requestJson == null) {
+            finish()
+            return
+        }
+        clientDataHash =
+            when {
+                createRequest != null -> {
+                    (createRequest.callingRequest as? CreatePublicKeyCredentialRequest)?.clientDataHash
+                }
+
+                else -> {
+                    getRequest?.let(::publicKeyOption)?.clientDataHash
+                }
+            }?.let(ClientDataHash::of)
+        buildScreen()
+        if (!parseOptions(requestJson)) {
+            show(R.string.card_read_failed)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val application = application as RefineIdApplication
+        application.nfcReaderController.attach(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        val application = application as RefineIdApplication
+        application.nfcReaderController.detach(this)
+    }
+
+    private fun resolveOrigin(
+        createRequest: ProviderCreateCredentialRequest?,
+        getRequest: ProviderGetCredentialRequest?,
+    ): PasskeyOrigin? {
+        val caller = createRequest?.callingAppInfo ?: getRequest?.callingAppInfo ?: return null
+        return PasskeyPrivilegedCallers.origin(this, caller)?.let(PasskeyOrigin::of)
+    }
+
+    private fun publicKeyOption(request: ProviderGetCredentialRequest): GetPublicKeyCredentialOption? =
+        request.credentialOptions.filterIsInstance<GetPublicKeyCredentialOption>().firstOrNull()
+
+    private fun parseOptions(json: String): Boolean {
+        val declaredOrigin = origin ?: return false
+        return if (isCreate) {
+            createdOptions = PasskeyRequestOptions.creation(json, declaredOrigin)
+            createdOptions != null
+        } else {
+            assertedOptions = PasskeyRequestOptions.assertion(json, declaredOrigin)
+            assertedOptions != null
+        }
+    }
+
+    private fun buildScreen() {
+        val layout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(PADDING, PADDING, PADDING, PADDING)
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        layout.addView(
+            TextView(this).apply {
+                text = origin?.host ?: getString(R.string.card)
+                gravity = Gravity.CENTER
+            },
+        )
+        layout.addView(
+            TextView(this).apply {
+                text = getString(R.string.pin1)
+            },
+        )
+        pinField =
+            EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                layoutParams =
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+        layout.addView(pinField)
+        layout.addView(
+            Button(this).apply {
+                setText(R.string.unlock)
+                setOnClickListener { submit() }
+            },
+        )
+        message =
+            TextView(this).apply {
+                setTextColor(Color.RED)
+                visibility = TextView.GONE
+            }
+        layout.addView(message)
+        setContentView(layout)
+    }
+
+    private fun submit() {
+        val typed = pinField.text
+        if (!Pin1Submission.isComplete(typed)) {
+            return
+        }
+        val submission = Pin1Submission.from(typed)
+        pinField.text.clear()
+        message.visibility = TextView.GONE
+        val service =
+            cardService() ?: run {
+                submission.close()
+                show(R.string.card_not_found)
+                return
+            }
+        Thread { perform(service, submission) }.start()
+    }
+
+    private fun cardService(): AuthenticationCardService? {
+        val application = application as RefineIdApplication
+        return if (application.nfcReaderController.hasNfc) {
+            application.nfcReaderController.authenticationCardService
+        } else {
+            application.readerController
+        }
+    }
+
+    private fun perform(
+        service: AuthenticationCardService,
+        submission: Pin1Submission,
+    ) {
+        val created = createdOptions
+        val asserted = assertedOptions
+        if (created != null) {
+            performCreation(service, submission, created)
+        } else if (asserted != null) {
+            performAssertion(service, submission, asserted)
+        } else {
+            submission.close()
+            onMain { finish() }
+        }
+    }
+
+    private fun performCreation(
+        service: AuthenticationCardService,
+        submission: Pin1Submission,
+        options: PasskeyCreationOptions,
+    ) {
+        val verification = service.verifyAuthenticationPin(submission)
+        if (verification.result != Pin1VerificationResult.VERIFIED) {
+            onMain { show(errorOf(verification.result)) }
+            return
+        }
+        service.requestAuthenticationCertificate { certificate ->
+            val registration =
+                certificate?.let { held ->
+                    try {
+                        PasskeyCeremonyResponses.registration(held, options)
+                    } finally {
+                        held.close()
+                    }
+                }
+            if (registration == null) {
+                onMain { show(R.string.card_read_failed) }
+                return@requestAuthenticationCertificate
+            }
+            handleStore.write(registration.credentialId, options.copyUserId())
+            PendingIntentHandler.setCreateCredentialResponse(
+                intent,
+                CreatePublicKeyCredentialResponse(registration.json),
+            )
+            onMain { finish() }
+        }
+    }
+
+    private fun performAssertion(
+        service: AuthenticationCardService,
+        submission: Pin1Submission,
+        options: PasskeyAssertionOptions,
+    ) {
+        val hash = clientDataHash
+        if (hash == null) {
+            submission.close()
+            onMain { show(R.string.card_read_failed) }
+            return
+        }
+        service.requestAuthenticationCertificate { certificate ->
+            val json =
+                certificate?.let { held ->
+                    try {
+                        PasskeyCeremonyResponses.assertion(
+                            held,
+                            options,
+                            hash,
+                            handleStore::read,
+                        ) { algorithm, digest ->
+                            when (
+                                val result =
+                                    service.signAuthenticationDigest(
+                                        algorithm.signing,
+                                        submission,
+                                        digest,
+                                    )
+                            ) {
+                                is AuthenticationSignResult.Success -> result.signature.copyBytes()
+                                is AuthenticationSignResult.Failure -> null
+                            }
+                        }
+                    } finally {
+                        held.close()
+                    }
+                }
+            if (json == null) {
+                onMain { show(R.string.card_read_failed) }
+                return@requestAuthenticationCertificate
+            }
+            PendingIntentHandler.setGetCredentialResponse(intent, GetCredentialResponse(PublicKeyCredential(json)))
+            onMain { finish() }
+        }
+    }
+
+    private fun errorOf(result: Pin1VerificationResult): Int =
+        when (result) {
+            Pin1VerificationResult.PIN_LOCKED -> R.string.pin1_blocked
+            Pin1VerificationResult.CARD_UNAVAILABLE -> R.string.card_not_found
+            else -> R.string.card_read_failed
+        }
+
+    private fun show(stringId: Int) {
+        message.setText(stringId)
+        message.visibility = TextView.VISIBLE
+    }
+
+    private fun onMain(block: () -> Unit) {
+        runOnUiThread {
+            if (!isFinishing) {
+                block()
+            }
+        }
+    }
+
+    private companion object {
+        const val PADDING = 48
+    }
+}
