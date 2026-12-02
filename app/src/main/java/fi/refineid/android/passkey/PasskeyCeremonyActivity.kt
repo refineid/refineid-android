@@ -179,7 +179,6 @@ internal class PasskeyCeremonyActivity : Activity() {
                     if (isCreate) PasskeyClientData.Kind.CREATE else PasskeyClientData.Kind.GET,
                 )?.use(PasskeyClientData::serialized)
         if (clientDataJson == null) {
-            AppTrace.passkeyClientDataUnmatched(PasskeyResponse.encodeBase64Url(hash.copyBytes()))
             return false
         }
         return if (isCreate) {

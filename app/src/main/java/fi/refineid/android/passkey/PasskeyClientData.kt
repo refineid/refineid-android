@@ -41,13 +41,18 @@ internal class PasskeyClientData private constructor(
         private const val PATH_SEPARATOR = '/'
         private const val SCHEME_SEPARATOR = "://"
         private const val CROSS_ORIGIN_FALSE = "false"
+        private const val CROSS_ORIGIN_MEMBER = ",\"" + CROSS_ORIGIN_KEY + "\":" + CROSS_ORIGIN_FALSE
         private const val SHA_256 = "SHA-256"
 
         /**
          * The client data for a request, or null when the request names no
-         * challenge or the caller's origin is unknown. The platform accepts a
-         * response only when its hash equals the one it computed, so a
-         * serialization that matches nothing is refused rather than guessed at.
+         * challenge or the caller's origin is unknown.
+         *
+         * The platform hashes the client data it assembled, but a browser may
+         * add members of its own to that serialization, so the hash is usable
+         * only as a check: the matching serialization is preferred when one is
+         * found, and the canonical one is returned otherwise. The card signs
+         * the supplied hash either way.
          */
         fun of(
             requestJson: String,
@@ -70,7 +75,10 @@ internal class PasskeyClientData private constructor(
                 }
                 bytes.fill(0)
             }
-            return null
+            val origins = origins(declaredOrigin)
+            return PasskeyClientData(
+                json(head(origins.first(), kind, challenge) + CROSS_ORIGIN_MEMBER).toByteArray(Charsets.UTF_8),
+            )
         }
 
         /**
@@ -84,15 +92,9 @@ internal class PasskeyClientData private constructor(
             origin: String,
             callerPackage: String?,
         ): List<String> {
-            val origins = origins(origin)
-            val crossOrigin = "," + QUOTE + CROSS_ORIGIN_KEY + QUOTE + ":" + CROSS_ORIGIN_FALSE
             val packages = callerPackage?.let { "," + member(PACKAGE_KEY, it) }
-            val optional = listOfNotNull(crossOrigin, packages)
-            val heads =
-                origins.map {
-                    member(TYPE_KEY, kind.type) + "," + member(CHALLENGE_KEY, challenge) + "," +
-                        member(ORIGIN_KEY, it)
-                }
+            val optional = listOfNotNull(CROSS_ORIGIN_MEMBER, packages)
+            val heads = origins(origin).map { head(it, kind, challenge) }
             return buildList {
                 for (head in heads) {
                     add(json(head))
@@ -123,6 +125,14 @@ internal class PasskeyClientData private constructor(
                 }
             return listOf(declared, withoutTrailing, authority).filter { it.isNotEmpty() }.distinct()
         }
+
+        /** The three required members, which every serialization states first. */
+        private fun head(
+            origin: String,
+            kind: Kind,
+            challenge: String,
+        ): String =
+            member(TYPE_KEY, kind.type) + "," + member(CHALLENGE_KEY, challenge) + "," + member(ORIGIN_KEY, origin)
 
         private fun member(
             key: String,

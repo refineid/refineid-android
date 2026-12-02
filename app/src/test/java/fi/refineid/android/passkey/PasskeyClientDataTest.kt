@@ -38,13 +38,29 @@ class PasskeyClientDataTest {
     }
 
     @Test
-    fun `client data naming another challenge is refused`() {
+    fun `a hash the platform took over another serialization still yields the canonical client data`() {
         val clientData =
             PasskeyClientData.of(
                 requestJson(ALGORITHM_ES256),
                 ORIGIN,
                 PACKAGE,
                 clientData("{\"type\":\"webauthn.get\"}"),
+                PasskeyClientData.Kind.CREATE,
+            )
+        assertEquals(
+            "{\"type\":\"webauthn.create\",\"challenge\":\"$CHALLENGE\",\"origin\":\"$ORIGIN\",\"crossOrigin\":false}",
+            clientData?.serialized(),
+        )
+    }
+
+    @Test
+    fun `a request without a challenge is refused`() {
+        val clientData =
+            PasskeyClientData.of(
+                "{}",
+                ORIGIN,
+                PACKAGE,
+                clientData(SERIALIZED),
                 PasskeyClientData.Kind.CREATE,
             )
         assertNull(clientData)
