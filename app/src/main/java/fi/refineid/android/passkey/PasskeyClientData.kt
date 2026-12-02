@@ -86,11 +86,15 @@ internal class PasskeyClientData private constructor(
                 member(TYPE_KEY, kind.type) + "," + member(CHALLENGE_KEY, challenge) + "," + member(ORIGIN_KEY, origin)
             val crossOrigin = "," + QUOTE + CROSS_ORIGIN_KEY + QUOTE + ":" + CROSS_ORIGIN_FALSE
             val packages = callerPackage?.let { "," + member(PACKAGE_KEY, it) }
+            val optional = listOfNotNull(crossOrigin, packages)
             return buildList {
-                if (packages != null) add(json(head + crossOrigin + packages))
-                add(json(head + crossOrigin))
-                if (packages != null) add(json(head + packages))
                 add(json(head))
+                optional.forEach { add(json(head + it)) }
+                optional.forEach { first ->
+                    optional.forEach { second ->
+                        if (first !== second) add(json(head + first + second))
+                    }
+                }
             }.distinct()
         }
 

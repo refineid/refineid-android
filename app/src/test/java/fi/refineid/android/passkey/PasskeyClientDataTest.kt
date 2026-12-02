@@ -22,6 +22,22 @@ class PasskeyClientDataTest {
     }
 
     @Test
+    fun `client data naming the package before cross-origin is matched too`() {
+        val serialized =
+            "{\"type\":\"webauthn.create\",\"challenge\":\"$CHALLENGE\",\"origin\":\"$ORIGIN\"," +
+                "\"androidPackageName\":\"$PACKAGE\",\"crossOrigin\":false}"
+        val clientData =
+            PasskeyClientData.of(
+                requestJson(ALGORITHM_ES256),
+                ORIGIN,
+                PACKAGE,
+                clientData(serialized),
+                PasskeyClientData.Kind.CREATE,
+            )
+        assertEquals(serialized, clientData?.serialized())
+    }
+
+    @Test
     fun `client data naming another challenge is refused`() {
         val clientData =
             PasskeyClientData.of(
