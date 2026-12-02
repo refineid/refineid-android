@@ -56,7 +56,6 @@ internal object UiAutomationIds {
     const val BROWSER_ACTION = "browserAction"
     const val BROWSER_VIEW = "browserView"
     const val BROWSER_URL_FIELD = "browserUrlField"
-    const val BROWSER_GO_ACTION = "browserGoAction"
     const val BROWSER_BACK_ACTION = "browserBackAction"
     const val BROWSER_FORWARD_ACTION = "browserForwardAction"
     const val BROWSER_RELOAD_ACTION = "browserReloadAction"

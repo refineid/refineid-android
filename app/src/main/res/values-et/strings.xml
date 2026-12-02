@@ -135,7 +135,6 @@
         <item quantity="one">%1$s taotleb %2$d allkirja.</item>
         <item quantity="other">%1$s taotleb %2$d allkirja.</item>
     </plurals>
-    <string name="browser_go">Mine</string>
     <string name="browser_more">Veel</string>
     <string name="browser_copy_link">Kopeeri link</string>
     <string name="browser_share">Jaga</string>
