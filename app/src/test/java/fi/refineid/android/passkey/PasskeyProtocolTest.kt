@@ -210,6 +210,14 @@ class PasskeyProtocolTest {
     }
 
     private companion object {
+        /** A P-384 coordinate as the fixed-width field COSE carries. */
+        fun java.math.BigInteger.paddedUnsignedBytes(width: Int): ByteArray {
+            val bytes = toByteArray().dropWhile { it == 0.toByte() }.toByteArray()
+            return ByteArray(width).also { padded ->
+                bytes.copyInto(padded, destinationOffset = width - bytes.size)
+            }
+        }
+
         const val RELYING_PARTY = "example.fi"
         const val SHORT_RSA_BITS = 2_048
         const val P256_CURVE = "secp256r1"
@@ -301,16 +309,8 @@ class PasskeyProtocolTest {
 
         val expectedP384Cose: ByteArray by lazy {
             val key = cardKey.public as ECPublicKey
-            val x =
-                key.w.affineX
-                    .toByteArray()
-                    .dropWhile { it == 0.toByte() }
-                    .toByteArray()
-            val y =
-                key.w.affineY
-                    .toByteArray()
-                    .dropWhile { it == 0.toByte() }
-                    .toByteArray()
+            val x = key.w.affineX.paddedUnsignedBytes(PASSKEY_P384_COORDINATE_LENGTH_BYTES)
+            val y = key.w.affineY.paddedUnsignedBytes(PASSKEY_P384_COORDINATE_LENGTH_BYTES)
             Cbor.encode(
                 Cbor.Map(
                     listOf(

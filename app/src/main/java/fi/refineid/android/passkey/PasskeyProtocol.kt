@@ -234,19 +234,18 @@ internal sealed class PasskeyCosePublicKey {
                 return false
             }
             val point = publicKey.w
-            return point.affineX.toUnsignedBytes().contentEquals(x) &&
-                point.affineY.toUnsignedBytes().contentEquals(y)
+            return point.affineX.matchesCoordinate(x) && point.affineY.matchesCoordinate(y)
         }
 
         companion object {
             fun of(key: ECPublicKey): Ec? {
-                val x = key.w.affineX.toUnsignedBytes()
-                val y = key.w.affineY.toUnsignedBytes()
-                if (x.size != PASSKEY_P384_COORDINATE_LENGTH_BYTES ||
-                    y.size != PASSKEY_P384_COORDINATE_LENGTH_BYTES
-                ) {
+                // Padding to the coordinate width would otherwise make a shorter
+                // curve look like P-384, so the field itself has to be the profile.
+                if (key.params.curve.field.fieldSize != PASSKEY_P384_COORDINATE_LENGTH_BYTES * Byte.SIZE_BITS) {
                     return null
                 }
+                val x = key.w.affineX.toFixedUnsignedBytes(PASSKEY_P384_COORDINATE_LENGTH_BYTES) ?: return null
+                val y = key.w.affineY.toFixedUnsignedBytes(PASSKEY_P384_COORDINATE_LENGTH_BYTES) ?: return null
                 return Ec(x, y)
             }
         }
@@ -286,6 +285,25 @@ private fun BigInteger.toUnsignedBytes(): ByteArray {
     val leadingZeroes = bytes.takeWhile { it == 0.toByte() }.size
     return bytes.copyOfRange(leadingZeroes, bytes.size)
 }
+
+/**
+ * Unsigned bytes left-padded to [width]: a P-384 coordinate is a fixed-width
+ * field, so a value with leading zero bytes keeps its length instead of
+ * losing them and ceasing to be a key.
+ */
+private fun BigInteger.toFixedUnsignedBytes(width: Int): ByteArray? {
+    val bytes = toUnsignedBytes()
+    if (bytes.size > width) {
+        return null
+    }
+    val padded = ByteArray(width)
+    bytes.copyInto(padded, destinationOffset = width - bytes.size)
+    return padded
+}
+
+/** Whether this coordinate is the one in [coordinate], which is a fixed-width field. */
+private fun BigInteger.matchesCoordinate(coordinate: ByteArray): Boolean =
+    toFixedUnsignedBytes(coordinate.size)?.contentEquals(coordinate) == true
 
 /** Minimal deterministic CBOR encoder for the structures WebAuthn needs here. */
 internal sealed interface Cbor {
