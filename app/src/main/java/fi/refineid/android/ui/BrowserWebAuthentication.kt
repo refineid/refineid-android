@@ -19,16 +19,18 @@ internal enum class BrowserWebAuthenticationSupport {
 
 /**
  * WebAuthn inside the embedded browser. The holder's card is a client
- * certificate authenticator, not a FIDO2 one, so this switch adds the
- * platform's credential provider as an authenticator beside the card; the
- * card is still presented through the client-certificate path and its PIN
- * still stays on the phone.
+ * certificate authenticator, not a FIDO2 one, so this switch lets pages reach
+ * the platform's credential provider beside the card; the card is still
+ * presented through the client-certificate path and its PIN still stays on
+ * the phone.
  *
- * The highest level is requested first and the granted level read back:
- * browser level covers any site but only a privileged app receives it, app
- * level covers sites that list this build in their asset links, and a
- * refused request leaves WebAuthn unavailable, exactly as an embedded
- * browser without the switch.
+ * The highest level is requested first: browser level names this build as a
+ * browser and covers any site, app level alone covers sites that list this
+ * build in their asset links. The readback reports the level this browser is
+ * configured for, not a privilege the platform confirmed; the platform
+ * decides at credential time whether a page's request is honoured, and a
+ * refused setting leaves WebAuthn unavailable, exactly as an embedded browser
+ * without the switch.
  */
 internal object BrowserWebAuthentication {
     fun enable(settings: WebSettings): BrowserWebAuthenticationSupport {

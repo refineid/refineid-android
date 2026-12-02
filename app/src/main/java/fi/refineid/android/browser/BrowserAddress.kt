@@ -1,16 +1,20 @@
 // Copyright 2026 Petri Koistinen. Licensed under the Apache License, Version 2.0.
 package fi.refineid.android.browser
 
+import java.net.URI
+import java.net.URISyntaxException
+
 /**
- * The address bar's reading of the page: the host kept apart from the path,
- * query and fragment, so the toolbar can set the host out from the rest. The
- * host is the one part of an address that names who answers; the rest only
- * names where in that site the holder is.
+ * The address bar's reading of the page: the authority kept apart from the
+ * path, query and fragment. The authority names who answers, port included;
+ * the rest only names where in that site the holder is. An address cannot
+ * carry user information, so the bar never names one site while the page
+ * reached another.
  */
 internal class BrowserAddress private constructor(
-    /** The host, without the `www.` a holder never types. */
+    /** The host as the site is served, with its port when one is stated. */
     val host: String,
-    /** Everything after the host: path, query and fragment; empty at the site root. */
+    /** Everything after the authority: path, query and fragment; empty at the site root. */
     val rest: String,
 ) {
     /** The whole address on one line, host and rest joined. */
@@ -18,29 +22,51 @@ internal class BrowserAddress private constructor(
         get() = host + rest
 
     companion object {
-        private const val HTTPS_PREFIX = "https://"
-        private const val WWW_PREFIX = "www."
-        private val AUTHORITY_END = charArrayOf('/', '?', '#')
+        private const val HTTPS_SCHEME = "https"
+        private const val NO_PORT = -1
+        private const val PORT_SEPARATOR = ':'
+        private const val QUERY_SEPARATOR = '?'
+        private const val FRAGMENT_SEPARATOR = '#'
 
         /**
          * The address [url] names, or null when [url] is not an HTTPS address
-         * with a host. The scheme and the `www.` prefix are dropped because
-         * they carry no meaning a holder reads; the port stays, because it
-         * changes which service answers.
+         * with a host, or names user information the bar would have to hide.
+         * The scheme is dropped because a holder never types it; the host is
+         * kept whole because it is part of the site's identity.
          */
         fun of(url: String): BrowserAddress? {
-            if (!url.startsWith(HTTPS_PREFIX, ignoreCase = true)) return null
-            val authorityAndRest = url.substring(HTTPS_PREFIX.length)
-            val authorityEnd = authorityAndRest.indexOfFirst { it in AUTHORITY_END }
+            val uri =
+                try {
+                    URI(url)
+                } catch (_: URISyntaxException) {
+                    return null
+                }
+            if (!HTTPS_SCHEME.equals(uri.scheme, ignoreCase = true)) return null
+            // Whatever sits before an @ is shown by a browser but answered by
+            // the host, which is how an address bar lies about its site.
+            if (uri.rawUserInfo != null) return null
+            val host = uri.host?.takeIf { it.isNotEmpty() } ?: return null
             val authority =
-                if (authorityEnd < 0) authorityAndRest else authorityAndRest.substring(0, authorityEnd)
-            val host = authority.removePrefixIgnoringCase(WWW_PREFIX)
-            if (host.isEmpty()) return null
-            val rest = if (authorityEnd < 0) "" else authorityAndRest.substring(authorityEnd)
-            return BrowserAddress(host, rest)
+                buildString {
+                    append(host)
+                    if (uri.port != NO_PORT) {
+                        append(PORT_SEPARATOR)
+                        append(uri.port)
+                    }
+                }
+            val rest =
+                buildString {
+                    append(uri.rawPath ?: "")
+                    uri.rawQuery?.let { query ->
+                        append(QUERY_SEPARATOR)
+                        append(query)
+                    }
+                    uri.rawFragment?.let { fragment ->
+                        append(FRAGMENT_SEPARATOR)
+                        append(fragment)
+                    }
+                }
+            return BrowserAddress(authority, rest)
         }
-
-        private fun String.removePrefixIgnoringCase(prefix: String): String =
-            if (startsWith(prefix, ignoreCase = true)) substring(prefix.length) else this
     }
 }

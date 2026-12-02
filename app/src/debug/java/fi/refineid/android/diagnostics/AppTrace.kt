@@ -637,9 +637,9 @@ internal object AppTrace {
         debug("browser:navigation-blocked")
     }
 
-    /** The WebAuthn level the WebView accepted for this browser. */
+    /** The WebAuthn level this browser is configured for. */
     fun browserWebAuthentication(support: BrowserWebAuthenticationSupport) {
-        debug("browser:web-authentication support=" + support)
+        debug("browser:web-authentication configured=" + support)
     }
 
     fun browserTlsError(primaryError: Int) {

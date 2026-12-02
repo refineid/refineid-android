@@ -18,12 +18,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -168,9 +172,9 @@ internal fun rememberBrowserFileChooser(): BrowserFileChooser {
 
 /**
  * The browser's own chrome, above the page and never scrolled away by it:
- * back, the security lock-up that names the site, the menu, and the way out.
- * The lock-up yields to the address entry while the holder types, the way a
- * browser's address bar does.
+ * back, the address that names the site, the menu, and the way out. The lock
+ * yields to the address entry while the holder types, the way a browser's
+ * address bar does, and every navigation action ends the editing.
  */
 @Suppress("FunctionName", "ktlint:standard:function-naming")
 @Composable
@@ -191,9 +195,12 @@ internal fun BrowserToolbar(
         // A page's address drops the scheme a holder never types.
         if (!focused) field = TextFieldValue(BrowserAddress.of(page.url)?.text ?: page.url)
     }
-    val go: (String) -> Unit = { typed ->
+    val leaveAddress: () -> Unit = {
         focused = false
         focusManager.clearFocus()
+    }
+    val go: (String) -> Unit = { typed ->
+        leaveAddress()
         onNavigate(typed)
     }
     val suggestions = if (focused) BrowserSessionHistory.process.suggestions(field.text) else emptyList()
@@ -208,13 +215,19 @@ internal fun BrowserToolbar(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = TOOLBAR_HORIZONTAL_PADDING, vertical = TOOLBAR_VERTICAL_PADDING),
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                                ),
+                            ).padding(horizontal = TOOLBAR_HORIZONTAL_PADDING, vertical = TOOLBAR_VERTICAL_PADDING),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(TOOLBAR_ITEM_SPACING),
                 ) {
                     IconButton(
-                        onClick = onBack,
+                        onClick = {
+                            leaveAddress()
+                            onBack()
+                        },
                         enabled = page.canGoBack,
                         modifier = Modifier.testTag(UiAutomationIds.BROWSER_BACK_ACTION),
                     ) {
@@ -234,15 +247,22 @@ internal fun BrowserToolbar(
                             }
                         },
                         onGo = go,
-                        onReload = onReload,
-                        secure = BrowserAddress.of(page.url) != null,
+                        onReload = {
+                            leaveAddress()
+                            onReload()
+                        },
+                        // The lock names the page that loaded, not text being typed.
+                        secure = !focused && BrowserAddress.of(page.url) != null,
                         reloadEnabled = page.url.isNotEmpty(),
                         modifier = Modifier.weight(ADDRESS_FIELD_WEIGHT),
                     )
                     BrowserMenu(
                         url = page.url,
                         canGoForward = page.canGoForward,
-                        onForward = onForward,
+                        onForward = {
+                            leaveAddress()
+                            onForward()
+                        },
                     )
                     IconButton(
                         onClick = onClose,

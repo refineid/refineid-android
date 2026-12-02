@@ -24,10 +24,11 @@ internal class BrowserAddressTest {
     }
 
     @Test
-    fun theWwwPrefixAndTheSchemeAreDropped() {
+    fun theWwwPrefixStaysWithTheHost() {
         val address = BrowserAddress.of("https://www.example.fi/login")
 
-        assertEquals("example.fi/login", address?.text)
+        assertEquals("www.example.fi", address?.host)
+        assertEquals("www.example.fi/login", address?.text)
     }
 
     @Test
@@ -47,10 +48,24 @@ internal class BrowserAddressTest {
     }
 
     @Test
+    fun userInformationIsRefused() {
+        // The host answers here, whatever the part before the @ says.
+        assertNull(BrowserAddress.of("https://suomi.fi@example.fi/login"))
+        assertNull(BrowserAddress.of("https://@example.fi/login"))
+    }
+
+    @Test
+    fun anAddressTheWebViewWouldReadDifferentlyIsRefused() {
+        // A backslash ends the authority for the platform's reader.
+        assertNull(BrowserAddress.of("https://example.fi\\@example.com/login"))
+    }
+
+    @Test
     fun anythingButHttpsWithAHostIsRefused() {
         assertNull(BrowserAddress.of(""))
         assertNull(BrowserAddress.of("http://example.fi/"))
         assertNull(BrowserAddress.of("https://"))
         assertNull(BrowserAddress.of("https:///login"))
+        assertNull(BrowserAddress.of("https://:8443/login"))
     }
 }

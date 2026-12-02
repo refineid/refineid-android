@@ -60,7 +60,7 @@ ALLOWED_BROWSER_TRACE_RE = re.compile(
     r'|navigation-blocked'
     r'|client-certificate-unlock-requested'
     r'|initialized provider-ready=(?:true|false) issuer-count=[0-9]+'
-    r'|web-authentication support=(?:NONE|APP|BROWSER)'
+    r'|web-authentication configured=(?:NONE|APP|BROWSER)'
     r'|tls-error primary-error=-?[0-9]+'
     r'|client-certificate-request origin-allowed=(?:true|false) key-type-count=[0-9]+ issuer-count=[0-9]+'
     r'|client-certificate-completed outcome=(?:PROCEEDED|ORIGIN_REJECTED|CARD_UNAVAILABLE|IDENTITY_INVALID|HINT_MISMATCH|CLOSED)'

@@ -497,9 +497,10 @@ internal fun MainScreen(
             (usbCardReady || effectiveHolderName != null || remoteSigningAvailable)
 
     // The browser covers the whole window, so it is drawn here and not by the
-    // row that opens it: a WebView inside a dialog window painted over its own
-    // chrome. One tap prepares the card once; every browser prompt follows it.
-    var browserOpen by rememberSaveable { mutableStateOf(false) }
+    // row that opens it: the destination stays composed underneath and the
+    // browser owns the screen until the holder closes it. One tap prepares the
+    // card once; every browser prompt follows it.
+    var browserOpen by remember { mutableStateOf(false) }
     val browserService =
         when {
             snapshot.cardPresence == CardPresence.PRESENT -> browserCardService
@@ -793,6 +794,12 @@ internal fun MainScreen(
                 )
             }
         }
+    }
+
+    // A session lasts while a card service can answer it; losing the service
+    // ends the session instead of holding it open for the next card.
+    LaunchedEffect(browserService) {
+        if (browserService == null) browserOpen = false
     }
 
     // Above every destination until the holder closes it.
