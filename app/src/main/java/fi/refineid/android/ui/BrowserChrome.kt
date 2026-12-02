@@ -12,6 +12,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -305,9 +306,10 @@ private fun BrowserAddressLockup(
     val hint = stringResource(R.string.browser_address_hint)
     val hostStyle = SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
     val restStyle = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val hintStyle = SpanStyle(color = MaterialTheme.colorScheme.onSurface)
     val shown =
         if (address == null) {
-            buildAnnotatedString { withStyle(restStyle) { append(hint) } }
+            buildAnnotatedString { withStyle(hintStyle) { append(hint) } }
         } else {
             buildAnnotatedString {
                 withStyle(hostStyle) { append(address.host) }
@@ -322,6 +324,8 @@ private fun BrowserAddressLockup(
                 .clickable(role = Role.Button, onClick = onStartEditing),
         shape = RoundedCornerShape(ADDRESS_BAR_CORNER_RADIUS),
         color = MaterialTheme.colorScheme.surfaceVariant,
+        // The field's own edge: it must read as the place to type, not as a label.
+        border = BorderStroke(ADDRESS_BAR_BORDER_WIDTH, MaterialTheme.colorScheme.outline),
     ) {
         Row(
             modifier = Modifier.padding(start = ADDRESS_BAR_START_PADDING),
@@ -544,6 +548,7 @@ private val TOOLBAR_ELEVATION = 3.dp
 private val ADDRESS_BAR_HEIGHT = 44.dp
 private val ADDRESS_BAR_CORNER_RADIUS = 22.dp
 private val ADDRESS_BAR_START_PADDING = 12.dp
+private val ADDRESS_BAR_BORDER_WIDTH = 1.dp
 private val ADDRESS_TEXT_PADDING = 8.dp
 private val SECURITY_ICON_SIZE = 14.dp
 private val RELOAD_ICON_SIZE = 18.dp
