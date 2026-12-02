@@ -120,32 +120,34 @@ party bound into `clientDataHash`.
   Asset Links, which requires the relying party to publish `assetlinks.json`
   for the calling app. That is not available for arbitrary sites.
 
-A system browser is the vehicle that does work. Chrome on Android 14 and later
-routes website WebAuthn to Credential Manager, which offers every enabled
-provider, third-party ones included; Chrome's release notes for that change
-state that passkeys from all providers are displayed by Credential Manager on
-Android 14 and later. The browser does not have to list the provider for this
-in Chromium; the provider has to recognise the browser as a privileged caller,
-which is the allowlist above.
+A system browser is the vehicle, and it reaches this provider unevenly. Chromium
+routes website WebAuthn to Credential Manager only when its own routing decides
+the device supports it, and otherwise to the Play services FIDO2 API; its
+support matrix sends both `create` and `get` down whichever route that decision
+names. Chrome's release notes describe the Credential Manager route with
+third-party providers included.
 
-Observed on 2026-12-02 (SM-S901B, Android 16): Chrome performed a WebAuthn
-create through Google Play Services' FIDO2 API and answered `28 Device
-ineligible`; it never bound this provider. The probe page ran on a localhost
-origin behind `adb reverse`, so the observation records Chrome's
-Play-services FIDO2 path and says nothing about what Chrome does with an
-`https` origin.
+Observed on 2026-12-02 (SM-S901B, Android 16, Chrome 158.0.8127.92, this app
+set as `credential_service_primary`, probe pages on a localhost origin behind
+`adb reverse`):
 
-The in-app browser is this app, so a request from it carries no origin it could
-set. Whether the system treats WebView's browser-level WebAuthn as a
-privileged caller is unverified.
+- `navigator.credentials.get` reached this provider: the debug trace recorded
+  `passkey:asked kind=GET`, and Credential Manager answered the page with "no
+  passkeys available". The assertion route to a third-party provider is live.
+- `navigator.credentials.create` did not reach this provider, neither for a
+  non-resident nor for a resident-key request. Chrome logged
+  `cr_ChromiumWebauthn: [Fido2CredentialRequest] FIDO2 API call resulted in
+  error: 28 Device ineligible`, and Play services' `Fido2FullScreenActivity`
+  appeared instead of Credential Manager.
 
-Consequence: capability does not block this. The remaining gate is an owner
-decision on the privileged-caller allowlist -- which browser packages and
-signing-certificate fingerprints RefineID trusts to report an origin, and
-whether it adopts the allowlist Google publishes for Google Password Manager
-or names fingerprints itself. This repository forbids shipping a fingerprint
-without that decision. The card-backed protocol layer is built and tested
-independently of it
+Consequence: on this device Chrome asks this provider at login and never asks
+it at registration, so no passkey can be created from Chrome and the login
+route has no credential to return. Registration needs a caller whose `create`
+reaches Credential Manager: an application that calls Credential Manager
+directly, or a browser whose routing does. The privileged-caller allowlist
+above is still required before an assertion can use an origin, and it remains
+an owner trust decision; this repository forbids shipping a fingerprint
+without one. The card-backed protocol layer is built and tested independently
 (`app/src/main/java/fi/refineid/android/passkey`).
 
 ## 6. Control structure
@@ -219,14 +221,13 @@ no PIN custody rule; the card's signing and PIN handling are reused as they are.
 ## 9. Verification plan
 
 1. **Probe**: a provider that records whether Credential Manager asked it, with
-   the holder selecting RefineID as the passkey provider, and one site offering
-   a passkey. This decides whether the WebView at browser level reaches a
-   third-party provider; if it does not, the feature is limited to apps that
-   call Credential Manager directly and the outcome is reported as such.
-2. **Registration and assertion** against a test relying party in Chrome,
-   observed on a physical device with the card, including a wrong PIN and a
-   removed card. Starts once the owner settles the privileged-caller allowlist
-   (section 5a).
+   the holder selecting RefineID as the passkey provider. Done on 2026-12-02
+   for assertion in Chrome and for registration (section 5a): the login route
+   reaches this provider and the registration route does not.
+2. **Registration and assertion** against a test relying party, observed on a
+   physical device with the card, including a wrong PIN and a removed card.
+   Starts once a `create` vehicle exists and the owner settles the
+   privileged-caller allowlist (section 5a).
 3. **Assertion on a second device with the same card**, to prove the derived
    identifier needs nothing from the first phone.
 
