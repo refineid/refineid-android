@@ -1,0 +1,186 @@
+# Architecture Record 0051: Card-backed passkeys (Android)
+
+- **Document Version**: `26.12.2`
+- **Normative Status**: Active Project Standard
+- **Applies To**: `RefineID-Android` (credential provider), in-app browser and any app that calls Credential Manager
+- **Owner decision**: 2026-12-02 — the card is the credential; losing or blocking it loses access, as with a hardware security key
+
+---
+
+## 1. Decision
+
+RefineID offers the identity card's authentication key as a WebAuthn (passkey)
+credential through Android Credential Manager. The private key never leaves the
+card and never exists in phone storage. A passkey login is impossible without
+the card present, on any phone that runs RefineID.
+
+The phone stores no credential records. A credential's identifier is derived
+from the card's public key and the relying party's identifier, so the same card
+and the same site produce the same credential identifier on any phone. The only
+optional stored value is the account handle a site supplied at registration,
+kept solely for the sites that require one back at login.
+
+## 2. What the card provides, and what it cannot
+
+- The card holds one authentication key pair, fixed at personalisation, with
+  its authentication certificate in `EF.4331`. It cannot mint a key per site,
+  and it has no writable store for credentials.
+- The card signs a caller-supplied digest with `RSA_PKCS1_SHA256`
+  (RSA 3072 profile) or `ECDSA_P384_SHA384` (P-384 profile), through the same
+  prehashed signing path the TLS client-certificate flow already uses.
+- Therefore one public key serves every site. That is the accepted cost of a
+  credential that exists only on the card, and it is recorded in section 7.
+
+## 3. Credential identity
+
+A WebAuthn credential identifier is opaque to the relying party. RefineID
+derives it rather than storing it:
+
+```
+credentialId = SHA-256(CREDENTIAL_ID_LABEL || cardPublicKeySpki || rpId)[0..31]
+```
+
+- `CREDENTIAL_ID_LABEL` is a fixed, named domain-separation string.
+- `cardPublicKeySpki` is the SubjectPublicKeyInfo of the card's authentication
+  certificate, read from the card.
+- `rpId` is the relying party identifier from the verified request.
+
+Consequences:
+
+- Registration on any phone with the card produces the identifier the relying
+  party already holds; nothing needs migrating.
+- An assertion recomputes the identifier for the request's `rpId` and refuses
+  when the relying party named a different one, so a site cannot present
+  another site's credential.
+- The identifier is public by definition; it is not a secret and is not used
+  as one.
+
+The account handle (`user.id`, returned as `userHandle`) is the one value a
+relying party supplies that cannot be derived. It is stored in RefineID's
+private storage when supplied, and an assertion returns it when present. On a
+phone that has never registered the site the handle is absent; assertions still
+carry the credential identifier, and a relying party that requires the handle
+will not offer that passkey there — the accepted cost of storing nothing.
+
+Because the identifier cannot depend on the handle, one card yields exactly one
+credential per site. A second account on the same site cannot register a
+distinct passkey with the same card; the holder uses the site's other methods
+there.
+
+## 4. Registration (create)
+
+1. Credential Manager binds the provider and delivers `requestJson`,
+   `clientDataHash` and the calling app's identity.
+2. The provider reads the authentication certificate from the card, chooses a
+   COSE algorithm the card supports and the relying party listed
+   (`RS256` = -257 for the RSA 3072 profile, `ES384` = -35 for P-384), and
+   refuses when the relying party offers neither.
+3. It builds authenticator data: SHA-256 of `rpId`, flags with user present
+   and user verified set, a zero signature counter, and attested credential
+   data holding the AAGUID, the derived credential identifier and the COSE
+   public key.
+4. Attestation is `none`; the card's certificate is a qualified eID
+   certificate, not a FIDO attestation certificate, and is never presented as
+   one.
+5. The holder confirms on the phone with the card present. The response is a
+   standard WebAuthn registration JSON.
+
+## 5. Assertion (get)
+
+1. The provider recomputes the credential identifier for the request's `rpId`
+   and compares it with the offered identifier, or with the one it returns in
+   the discoverable (empty `allowCredentials`) case.
+2. User present and user verified are reported only as they happened: the
+   holder taps the card, and PIN 1 is verified by the card. PIN 1 never leaves
+   the phone and is zeroized as the credential custody contract requires.
+3. It builds authenticator data with the `rpId` hash, flags and counter, then
+   digests `authenticatorData || SHA-256(clientDataJSON)` — or SHA-384 where the
+   chosen algorithm is `ES384` — and has the card sign that digest.
+4. The signature, credential identifier and optional account handle form the
+   assertion JSON.
+
+## 6. Control structure
+
+The holder controls the card's presence and the PIN. The provider controls what
+it signs. The relying party controls what it accepts.
+
+| Controller | Control action | Feedback |
+| --- | --- | --- |
+| Holder | Present the card, enter PIN 1, choose the passkey | The phone shows the site and the outcome |
+| Provider | Create, sign, or refuse | Credential Manager shows the result |
+| Browser or app | Name the relying party identifier | The origin the holder sees |
+| Card | Verify PIN, sign digest, or refuse | Status word and retry counter |
+
+## 7. Accepted limits
+
+- **One key for all sites.** Relying parties that compare public keys can tell
+  they serve the same holder. The owner accepted this on 2026-12-02 in exchange
+  for a credential that exists only on the card.
+- **No sync, no backup.** A lost, blocked or replaced card means the passkeys
+  are gone; the sites' other recovery paths apply.
+- **No attestation.** Sites that demand an attested or synced authenticator
+  refuse this credential.
+- **Algorithm coverage.** A site listing only `ES256` cannot use a P-384 card;
+  a site listing only `ES256` or `ES384` cannot use an RSA card.
+- **PIN 1 convenience.** Per durable product decision, PIN 1 is held in process
+  memory for the card's session, so a later assertion may need the card and an
+  unlocked phone rather than a fresh PIN entry.
+- **One account per site.** The derived identifier is one per site and card, so
+  a second account on the same site cannot hold a separate passkey.
+- **Account handle storage.** Only the site-supplied handle is stored, only for
+  the sites that supplied one.
+
+## 8. STPA
+
+Losses:
+
+- **L-1** A relying party accepts an assertion the holder did not make, or for
+  an origin the holder did not intend.
+- **L-2** The holder's accounts become linkable across relying parties beyond
+  what the shared card key already reveals.
+- **L-3** The holder cannot reach an account because the card is absent, while
+  the relying party still holds the credential.
+
+Hazards:
+
+- **H-1** An assertion is signed for a relying party identifier other than the
+  origin the holder saw.
+- **H-2** Flags claim user presence or verification that did not happen.
+- **H-3** PIN data or card secrets leave the phone, or reach a log.
+- **H-4** A credential identifier from another card, or another site, is
+  accepted.
+
+Unsafe control actions and constraints:
+
+- **UCA-1** The provider signs with a `rpId` taken from anywhere but the verified
+  request. **CC-1** The `rpId` comes only from the Credential Manager request,
+  is hashed for the signed authenticator data, and must reproduce the offered
+  credential identifier.
+- **UCA-2** The provider sets the presence or verification flags without a card
+  tap and a PIN 1 verification. **CC-2** The flags mirror what the card
+  confirmed in that session; a refusal produces no response.
+- **UCA-3** A credential record is trusted as proof of the card. **CC-3** There
+  are no records; the identifier is recomputed from the card present now.
+- **UCA-4** A trace or error names a PIN, a digest, or a card value. **CC-4**
+  Debug tracing names types and case names only, and release builds carry none.
+
+Small change note: registration and assertion touch no RAPP, no transport, and
+no PIN custody rule; the card's signing and PIN handling are reused as they are.
+
+## 9. Verification plan
+
+1. **Probe**: a provider that records whether Credential Manager asked it, with
+   the holder selecting RefineID as the passkey provider, and one site offering
+   a passkey. This decides whether the WebView at browser level reaches a
+   third-party provider; if it does not, the feature is limited to apps that
+   call Credential Manager directly and the outcome is reported as such.
+2. **Registration and assertion** against a test relying party, observed on a
+   physical device with the card, including a wrong PIN and a removed card.
+3. **Assertion on a second device with the same card**, to prove the derived
+   identifier needs nothing from the first phone.
+
+## 10. Non-goals
+
+- Per-site card keys, card-side credential storage, or attestation.
+- Synced or backed-up passkeys.
+- Passwords or federated sign-in through this provider.
