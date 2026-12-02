@@ -25,6 +25,7 @@ import fi.refineid.android.core.AuthenticationCardService
 import fi.refineid.android.core.AuthenticationSignResult
 import fi.refineid.android.core.Pin1Submission
 import fi.refineid.android.core.Pin1VerificationResult
+import fi.refineid.android.diagnostics.AppTrace
 
 /**
  * One passkey ceremony: the site Credential Manager named, the card's
@@ -86,6 +87,7 @@ internal class PasskeyCeremonyActivity : Activity() {
             }?.let(ClientDataHash::of)
         buildScreen()
         if (!parseOptions(requestJson)) {
+            AppTrace.passkeyStep(PasskeyCeremonyStep.OPTIONS_REFUSED)
             show(R.string.card_read_failed)
         }
     }
@@ -175,6 +177,7 @@ internal class PasskeyCeremonyActivity : Activity() {
         val service =
             cardService() ?: run {
                 submission.close()
+                AppTrace.passkeyStep(PasskeyCeremonyStep.CARD_UNAVAILABLE)
                 show(R.string.card_not_found)
                 return
             }
@@ -213,6 +216,7 @@ internal class PasskeyCeremonyActivity : Activity() {
     ) {
         val verification = service.verifyAuthenticationPin(submission)
         if (verification.result != Pin1VerificationResult.VERIFIED) {
+            AppTrace.passkeyStep(stepOf(verification.result))
             onMain { show(errorOf(verification.result)) }
             return
         }
@@ -226,9 +230,11 @@ internal class PasskeyCeremonyActivity : Activity() {
                     }
                 }
             if (registration == null) {
+                AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_REFUSED)
                 onMain { show(R.string.card_read_failed) }
                 return@requestAuthenticationCertificate
             }
+            AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
             handleStore.write(registration.credentialId, options.copyUserId())
             PendingIntentHandler.setCreateCredentialResponse(
                 intent,
@@ -276,13 +282,22 @@ internal class PasskeyCeremonyActivity : Activity() {
                     }
                 }
             if (json == null) {
+                AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_REFUSED)
                 onMain { show(R.string.card_read_failed) }
                 return@requestAuthenticationCertificate
             }
+            AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
             PendingIntentHandler.setGetCredentialResponse(intent, GetCredentialResponse(PublicKeyCredential(json)))
             onMain { finish() }
         }
     }
+
+    private fun stepOf(result: Pin1VerificationResult): PasskeyCeremonyStep =
+        when (result) {
+            Pin1VerificationResult.PIN_LOCKED -> PasskeyCeremonyStep.PIN_LOCKED
+            Pin1VerificationResult.WRONG_PIN -> PasskeyCeremonyStep.PIN_REJECTED
+            else -> PasskeyCeremonyStep.CARD_UNAVAILABLE
+        }
 
     private fun errorOf(result: Pin1VerificationResult): Int =
         when (result) {
