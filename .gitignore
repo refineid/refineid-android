@@ -69,5 +69,6 @@ traces/
 !app/src/main/res/raw/telia_root_ca_v2.pem
 !app/src/debug/res/raw/sectigo_qualified_timestamping_root_*.pem
 
-WHATSUP.md
+# Python bytecode from the test scripts
+__pycache__/
 

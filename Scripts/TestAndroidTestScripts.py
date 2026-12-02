@@ -480,10 +480,12 @@ class AndroidTestScriptsSuite(unittest.TestCase):
             self.assertLess(time.monotonic() - start, 0.5)
 
             # Missing switch during transient UI redraw must NEVER count as confirmed False.
-            # Use a deterministic clock and record successful XML reads so we prove the
-            # loop literally observed checked -> missing -> checked.
+            # The fake clock advances only on sleep, so the sequence of XML reads is exact
+            # while the last state ends the loop; each fake-adb call keeps a real-time
+            # budget wide enough that a slow process start cannot cost it a read.
             self.clear_logs()
             checked_xml = '<hierarchy><node resource-id="requesterRemoteUseSwitch" checked="true" bounds="[0,0][100,100]"/></hierarchy>'
+            unchecked_xml = '<hierarchy><node resource-id="requesterRemoteUseSwitch" checked="false" bounds="[0,0][100,100]"/></hierarchy>'
             switch_state = self.root / 'switch-disappear.json'
             ui_reads_log = self.root / 'ui-reads.log'
             switch_state.write_text(
@@ -491,7 +493,7 @@ class AndroidTestScriptsSuite(unittest.TestCase):
                     'emulator-5554': [
                         checked_xml,
                         '<hierarchy/>',
-                        checked_xml,
+                        unchecked_xml,
                     ],
                 }),
                 encoding='utf-8',
@@ -502,26 +504,26 @@ class AndroidTestScriptsSuite(unittest.TestCase):
             )
             os.environ.clear()
             os.environ.update(env)
+            switch_poll_seconds = 0.05
+            switch_timeout_seconds = 30.0
             fake_clock = [0.0]
             orig_monotonic = adb_ui.time.monotonic
             orig_sleep = adb_ui.time.sleep
             def step_monotonic() -> float:
                 return fake_clock[0]
             def step_sleep(secs: float) -> None:
-                fake_clock[0] += max(secs, 0.05)
+                fake_clock[0] += max(secs, switch_poll_seconds)
             adb_ui.time.monotonic = step_monotonic
             adb_ui.time.sleep = step_sleep
             try:
-                with self.assertRaises(adb_ui.AdbError) as ctx:
-                    adb_ui.set_switch(
-                        str(self.fake_adb),
-                        'emulator-5554',
-                        'requesterRemoteUseSwitch',
-                        False,
-                        timeout=0.10,
-                        poll_seconds=0.05,
-                    )
-                self.assertIn('did not turn false', str(ctx.exception))
+                adb_ui.set_switch(
+                    str(self.fake_adb),
+                    'emulator-5554',
+                    'requesterRemoteUseSwitch',
+                    False,
+                    timeout=switch_timeout_seconds,
+                    poll_seconds=switch_poll_seconds,
+                )
             finally:
                 adb_ui.time.monotonic = orig_monotonic
                 adb_ui.time.sleep = orig_sleep
@@ -531,10 +533,42 @@ class AndroidTestScriptsSuite(unittest.TestCase):
                 [
                     f'emulator-5554:{checked_xml}',
                     'emulator-5554:<hierarchy/>',
-                    f'emulator-5554:{checked_xml}',
+                    f'emulator-5554:{unchecked_xml}',
                 ],
-                msg=f'expected exact checked -> missing -> checked sequence, got: {observed_reads}',
+                msg=f'expected exact checked -> missing -> unchecked sequence, got: {observed_reads}',
             )
+
+            # A switch that never reports the wanted state must time out, not pass silently.
+            self.clear_logs()
+            stuck_state = self.root / 'switch-stuck.json'
+            stuck_state.write_text(
+                json.dumps({'emulator-5554': [checked_xml]}),
+                encoding='utf-8',
+            )
+            env = self.base_env(FAKE_UI_STATE=str(stuck_state))
+            os.environ.clear()
+            os.environ.update(env)
+            stuck_poll_seconds = 1.0
+            stuck_timeout_seconds = 4.0
+            fake_clock[0] = 0.0
+            def stuck_sleep(secs: float) -> None:
+                fake_clock[0] += max(secs, stuck_poll_seconds)
+            adb_ui.time.monotonic = step_monotonic
+            adb_ui.time.sleep = stuck_sleep
+            try:
+                with self.assertRaises(adb_ui.AdbError) as ctx:
+                    adb_ui.set_switch(
+                        str(self.fake_adb),
+                        'emulator-5554',
+                        'requesterRemoteUseSwitch',
+                        False,
+                        timeout=stuck_timeout_seconds,
+                        poll_seconds=stuck_poll_seconds,
+                    )
+                self.assertIn('did not turn false', str(ctx.exception))
+            finally:
+                adb_ui.time.monotonic = orig_monotonic
+                adb_ui.time.sleep = orig_sleep
 
             # launch_refineid and open_refineid must fail immediately on zero-exit `Error:` from am start.
             self.clear_logs()
