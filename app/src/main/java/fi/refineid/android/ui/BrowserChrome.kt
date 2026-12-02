@@ -12,25 +12,38 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -59,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import fi.refineid.android.R
+import fi.refineid.android.browser.BrowserAddress
 import fi.refineid.android.browser.BrowserSessionHistory
 import fi.refineid.android.browser.BrowserSignatureStatus
 import java.util.concurrent.atomic.AtomicReference
@@ -155,118 +170,221 @@ internal fun rememberBrowserFileChooser(): BrowserFileChooser {
     }
 }
 
+/**
+ * The browser's own chrome, above the page and never scrolled away by it:
+ * back, the address that names the site, the menu, and the way out. The lock
+ * yields to the address entry while the holder types, the way a browser's
+ * address bar does, and every navigation action ends the editing.
+ */
 @Suppress("FunctionName", "ktlint:standard:function-naming")
 @Composable
-internal fun BrowserControlsBar(
+internal fun BrowserToolbar(
     page: BrowserPageState,
     signatureStatus: BrowserSignatureStatus,
     onNavigate: (String) -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReload: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var field by remember { mutableStateOf(TextFieldValue("")) }
-    var editing by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(page.url, editing) {
-        if (!editing) field = TextFieldValue(page.url)
+    LaunchedEffect(page.url, focused) {
+        // A page's address drops the scheme a holder never types.
+        if (!focused) field = TextFieldValue(BrowserAddress.of(page.url)?.text ?: page.url)
     }
-    val go = { typed: String ->
+    val leaveAddress: () -> Unit = {
+        focused = false
         focusManager.clearFocus()
+    }
+    val go: (String) -> Unit = { typed ->
+        leaveAddress()
         onNavigate(typed)
     }
-    val suggestions = if (editing) BrowserSessionHistory.process.suggestions(field.text) else emptyList()
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .safeDrawingPadding()
-                .padding(horizontal = FLOATING_BAR_HORIZONTAL_PADDING, vertical = FLOATING_BAR_BOTTOM_PADDING),
-        verticalArrangement = Arrangement.spacedBy(BROWSER_ITEM_SPACING),
-    ) {
-        BrowserStatus(signatureStatus)
-        if (suggestions.isNotEmpty()) {
-            BrowserSuggestions(suggestions = suggestions, onPick = go)
-        }
+    val suggestions = if (focused) BrowserSessionHistory.process.suggestions(field.text) else emptyList()
+
+    Column(modifier = modifier.fillMaxWidth()) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(FLOATING_BAR_CORNER_RADIUS),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_BAR_ALPHA),
-            shadowElevation = FLOATING_BAR_ELEVATION,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = TOOLBAR_ELEVATION,
         ) {
             Column {
-                if (page.progressPercent < BrowserPageState.PAGE_LOADED_PERCENT) {
-                    LinearProgressIndicator(
-                        progress = { page.progressPercent.toFloat() / BrowserPageState.PAGE_LOADED_PERCENT },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = FLOATING_BAR_CORNER_RADIUS)
-                                .testTag(UiAutomationIds.BROWSER_PROGRESS),
-                    )
-                }
                 Row(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(FLOATING_BAR_INNER_PADDING),
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                                ),
+                            ).padding(horizontal = TOOLBAR_HORIZONTAL_PADDING, vertical = TOOLBAR_VERTICAL_PADDING),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(TOOLBAR_ITEM_SPACING),
                 ) {
                     IconButton(
-                        onClick = onBack,
+                        onClick = {
+                            leaveAddress()
+                            onBack()
+                        },
                         enabled = page.canGoBack,
                         modifier = Modifier.testTag(UiAutomationIds.BROWSER_BACK_ACTION),
                     ) {
-                        Text(stringResource(R.string.browser_back))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                        )
                     }
+                    BrowserAddressBar(
+                        field = field,
+                        onFieldChange = { field = it },
+                        onFocusChanged = { isFocused ->
+                            focused = isFocused
+                            if (isFocused) {
+                                // A tap on the address takes it whole, ready to replace.
+                                field = field.copy(selection = TextRange(0, field.text.length))
+                            }
+                        },
+                        onGo = go,
+                        onReload = {
+                            leaveAddress()
+                            onReload()
+                        },
+                        // The lock names the page that loaded, not text being typed.
+                        secure = !focused && BrowserAddress.of(page.url) != null,
+                        reloadEnabled = page.url.isNotEmpty(),
+                        modifier = Modifier.weight(ADDRESS_FIELD_WEIGHT),
+                    )
+                    BrowserMenu(
+                        url = page.url,
+                        canGoForward = page.canGoForward,
+                        onForward = {
+                            leaveAddress()
+                            onForward()
+                        },
+                    )
                     IconButton(
-                        onClick = onForward,
-                        enabled = page.canGoForward,
-                        modifier = Modifier.testTag(UiAutomationIds.BROWSER_FORWARD_ACTION),
+                        onClick = onClose,
+                        modifier = Modifier.testTag(UiAutomationIds.BROWSER_CLOSE_ACTION),
                     ) {
-                        Text(stringResource(R.string.browser_forward))
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close))
+                    }
+                }
+                // The line keeps its height while the page loads, so the page
+                // never moves when loading starts or ends.
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(PROGRESS_HEIGHT),
+                ) {
+                    if (page.progressPercent < BrowserPageState.PAGE_LOADED_PERCENT) {
+                        LinearProgressIndicator(
+                            progress = { page.progressPercent.toFloat() / BrowserPageState.PAGE_LOADED_PERCENT },
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .testTag(UiAutomationIds.BROWSER_PROGRESS),
+                        )
+                    }
+                }
+                BrowserStatus(signatureStatus)
+            }
+        }
+        if (suggestions.isNotEmpty()) {
+            BrowserSuggestions(suggestions = suggestions, onPick = go)
+        }
+    }
+}
+
+/**
+ * The address bar: one field that shows the page's address and takes a typed
+ * one in place. A tap takes the whole address, so typing replaces it; the
+ * glyph inside the right end reloads the page shown. The lock marks a page
+ * that arrived over HTTPS, so an empty bar claims nothing.
+ */
+@Suppress("FunctionName", "ktlint:standard:function-naming")
+@Composable
+private fun BrowserAddressBar(
+    field: TextFieldValue,
+    onFieldChange: (TextFieldValue) -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
+    onGo: (String) -> Unit,
+    onReload: () -> Unit,
+    secure: Boolean,
+    reloadEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.height(ADDRESS_BAR_HEIGHT),
+        shape = RoundedCornerShape(ADDRESS_BAR_CORNER_RADIUS),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        // The field's own edge: it must read as the place to type, not as a label.
+        border = BorderStroke(ADDRESS_BAR_BORDER_WIDTH, MaterialTheme.colorScheme.outline),
+    ) {
+        BasicTextField(
+            value = field,
+            onValueChange = onFieldChange,
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .onFocusChanged { state -> onFocusChanged(state.isFocused) }
+                    .testTag(UiAutomationIds.BROWSER_URL_FIELD),
+            singleLine = true,
+            textStyle =
+                MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions =
+                KeyboardOptions(
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Go,
+                ),
+            keyboardActions = KeyboardActions(onGo = { onGo(field.text) }),
+            decorationBox = { innerTextField ->
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(start = ADDRESS_BAR_START_PADDING),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (secure) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = stringResource(R.string.browser_secure),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(SECURITY_ICON_SIZE),
+                        )
+                    }
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(ADDRESS_TEXT_WEIGHT)
+                                .padding(horizontal = ADDRESS_TEXT_PADDING),
+                    ) {
+                        innerTextField()
                     }
                     IconButton(
                         onClick = onReload,
-                        modifier = Modifier.testTag(UiAutomationIds.BROWSER_RELOAD_ACTION),
-                    ) {
-                        Text(stringResource(R.string.browser_reload))
-                    }
-                    OutlinedTextField(
-                        value = field,
-                        onValueChange = { field = it },
+                        enabled = reloadEnabled,
                         modifier =
                             Modifier
-                                .weight(BROWSER_FIELD_WEIGHT)
-                                .onFocusChanged { state ->
-                                    if (state.isFocused && !editing) {
-                                        // A tap on the address selects it whole, ready to replace.
-                                        field = field.copy(selection = TextRange(0, field.text.length))
-                                    }
-                                    editing = state.isFocused
-                                }.testTag(UiAutomationIds.BROWSER_URL_FIELD),
-                        singleLine = true,
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { go(field.text) },
-                                modifier = Modifier.testTag(UiAutomationIds.BROWSER_GO_ACTION),
-                            ) {
-                                Text(stringResource(R.string.browser_go))
-                            }
-                        },
-                        keyboardOptions =
-                            KeyboardOptions(
-                                autoCorrectEnabled = false,
-                                keyboardType = KeyboardType.Uri,
-                                imeAction = ImeAction.Go,
-                            ),
-                        keyboardActions = KeyboardActions(onGo = { go(field.text) }),
-                    )
-                    BrowserMenu(url = page.url)
+                                .size(ADDRESS_BAR_HEIGHT)
+                                .testTag(UiAutomationIds.BROWSER_RELOAD_ACTION),
+                    ) {
+                        Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = stringResource(R.string.browser_reload),
+                            modifier = Modifier.size(RELOAD_ICON_SIZE),
+                        )
+                    }
                 }
-            }
-        }
+            },
+        )
     }
 }
 
@@ -278,9 +396,8 @@ private fun BrowserSuggestions(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(FLOATING_BAR_CORNER_RADIUS),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = FLOATING_BAR_ALPHA),
-        shadowElevation = FLOATING_BAR_ELEVATION,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = TOOLBAR_ELEVATION,
     ) {
         Column(modifier = Modifier.padding(vertical = SUGGESTION_LIST_PADDING)) {
             suggestions.forEach { address ->
@@ -302,7 +419,11 @@ private fun BrowserSuggestions(
 
 @Suppress("FunctionName", "ktlint:standard:function-naming")
 @Composable
-private fun BrowserMenu(url: String) {
+private fun BrowserMenu(
+    url: String,
+    canGoForward: Boolean,
+    onForward: () -> Unit,
+) {
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     val hasPage = url.isNotEmpty()
@@ -319,6 +440,15 @@ private fun BrowserMenu(url: String) {
         // The menu is its own window; its tags reach UI automation only when it says so.
         modifier = Modifier.semantics { testTagsAsResourceId = true },
     ) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.browser_forward)) },
+            onClick = {
+                expanded = false
+                onForward()
+            },
+            enabled = canGoForward,
+            modifier = Modifier.testTag(UiAutomationIds.BROWSER_FORWARD_ACTION),
+        )
         DropdownMenuItem(
             text = { Text(stringResource(R.string.browser_copy_link)) },
             onClick = {
@@ -376,14 +506,20 @@ private fun startOrIgnore(
 }
 
 private const val PLAIN_TEXT = "text/plain"
-private const val BROWSER_FIELD_WEIGHT = 1F
-private const val FLOATING_BAR_ALPHA = 0.95f
-private val BROWSER_ITEM_SPACING = 12.dp
-private val FLOATING_BAR_HORIZONTAL_PADDING = 12.dp
-private val FLOATING_BAR_BOTTOM_PADDING = 8.dp
-private val FLOATING_BAR_CORNER_RADIUS = 28.dp
-private val FLOATING_BAR_INNER_PADDING = 4.dp
-private val FLOATING_BAR_ELEVATION = 6.dp
+private const val ADDRESS_FIELD_WEIGHT = 1F
+private const val ADDRESS_TEXT_WEIGHT = 1F
+private val PROGRESS_HEIGHT = 2.dp
+private val TOOLBAR_HORIZONTAL_PADDING = 4.dp
+private val TOOLBAR_VERTICAL_PADDING = 4.dp
+private val TOOLBAR_ITEM_SPACING = 2.dp
+private val TOOLBAR_ELEVATION = 3.dp
+private val ADDRESS_BAR_HEIGHT = 44.dp
+private val ADDRESS_BAR_CORNER_RADIUS = 22.dp
+private val ADDRESS_BAR_START_PADDING = 12.dp
+private val ADDRESS_BAR_BORDER_WIDTH = 1.dp
+private val ADDRESS_TEXT_PADDING = 8.dp
+private val SECURITY_ICON_SIZE = 14.dp
+private val RELOAD_ICON_SIZE = 18.dp
 private val SUGGESTION_LIST_PADDING = 8.dp
 private val SUGGESTION_HORIZONTAL_PADDING = 20.dp
 private val SUGGESTION_VERTICAL_PADDING = 12.dp

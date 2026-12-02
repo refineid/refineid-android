@@ -135,7 +135,6 @@
         <item quantity="one">%1$s taotleb %2$d allkirja.</item>
         <item quantity="other">%1$s taotleb %2$d allkirja.</item>
     </plurals>
-    <string name="browser_go">Mine</string>
     <string name="browser_more">Veel</string>
     <string name="browser_copy_link">Kopeeri link</string>
     <string name="browser_share">Jaga</string>
@@ -143,4 +142,7 @@
     <string name="browser_link">Link</string>
     <string name="browser_client_cert_title">Kas esitada sertifikaat?</string>
     <string name="browser_client_cert_prompt">%1$s küsib sinu isikutuvastussertifikaati.</string>
+    <string name="browser_forward">Edasi</string>
+    <string name="browser_reload">Laadi uuesti</string>
+    <string name="browser_secure">Turvaline</string>
 </resources>

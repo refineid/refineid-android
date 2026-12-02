@@ -496,6 +496,28 @@ internal fun MainScreen(
         !isActivationRequired &&
             (usbCardReady || effectiveHolderName != null || remoteSigningAvailable)
 
+    // The browser covers the whole window, so it is drawn here and not by the
+    // row that opens it: the destination stays composed underneath and the
+    // browser owns the screen until the holder closes it. One tap prepares the
+    // card once; every browser prompt follows it.
+    var browserOpen by remember { mutableStateOf(false) }
+    val browserService =
+        when {
+            snapshot.cardPresence == CardPresence.PRESENT -> browserCardService
+            hasNfc -> nfcCardService ?: browserCardService
+            else -> remoteCardModel?.authenticationCardService ?: nfcCardService ?: browserCardService
+        }
+    val browserNfcStatus =
+        if (usbCardReady || nfcSnapshot.status == NfcReaderStatus.NOT_AVAILABLE) {
+            null
+        } else {
+            nfcSnapshot.status
+        }
+    val prepareAuthentication: ((() -> Unit, () -> Unit) -> Unit)? =
+        authenticationPreparation?.let { preparation ->
+            { action, cancelled -> preparation.start(AuthenticationPurpose.SIGN_IN, cancelled, action) }
+        }
+
     when (wantedDestination) {
         MainDestination.HOME -> {
             HomeScreen(
@@ -513,25 +535,11 @@ internal fun MainScreen(
                 onForgetIdentity = forgetIdentity,
                 onWrongPin = onAuthenticationRejected ?: performFullIdentityReset,
                 onOpenDiagnostics = { destination = MainDestination.DIAGNOSTICS },
-                browserCardService =
-                    if (snapshot.cardPresence == CardPresence.PRESENT) {
-                        browserCardService
-                    } else if (hasNfc) {
-                        nfcCardService ?: browserCardService
-                    } else {
-                        remoteCardModel?.authenticationCardService ?: nfcCardService ?: browserCardService
-                    },
-                onPrepareAuthentication =
-                    authenticationPreparation?.let { preparation ->
-                        { action, cancelled -> preparation.start(AuthenticationPurpose.SIGN_IN, cancelled, action) }
-                    },
+                browserCardService = browserService,
+                onPrepareAuthentication = prepareAuthentication,
+                onOpenBrowser = { browserOpen = true },
                 pinCache = pinCache,
-                nfcStatus =
-                    if (usbCardReady || nfcSnapshot.status == NfcReaderStatus.NOT_AVAILABLE) {
-                        null
-                    } else {
-                        nfcSnapshot.status
-                    },
+                nfcStatus = browserNfcStatus,
                 nfcPrimed = nfcSnapshot.isPrimed,
                 nfcSnapshot = nfcSnapshot,
                 onNfcConnect = onNfcConnect,
@@ -788,6 +796,32 @@ internal fun MainScreen(
         }
     }
 
+    // A session lasts while a card service can answer it; losing the service
+    // ends the session instead of holding it open for the next card.
+    LaunchedEffect(browserService) {
+        if (browserService == null) browserOpen = false
+    }
+
+    // Above every destination until the holder closes it.
+    val openBrowserService = browserService
+    if (browserOpen && openBrowserService != null) {
+        BrowserScreen(
+            cardService = openBrowserService,
+            pinCache = pinCache,
+            nfcStatus = browserNfcStatus,
+            nfcPrimed = nfcSnapshot.isPrimed,
+            nfcCardKind = nfcSnapshot.cardKind,
+            nfcCardProblem = nfcSnapshot.cardProblem,
+            onNfcConnect = { can, pin1 -> onNfcConnect(can, pin1) },
+            onPrepareAuthentication = prepareAuthentication,
+            onWrongPin = onAuthenticationRejected ?: performFullIdentityReset,
+            onClose = {
+                AppTrace.browserClosed()
+                browserOpen = false
+            },
+        )
+    }
+
     if (showsUsbCanDialog) {
         ReaderCanDialog(
             status = snapshot.status,
@@ -816,6 +850,7 @@ private fun HomeScreen(
     cardAvailable: Boolean,
     browserAvailable: Boolean = false,
     onPrepareAuthentication: ((() -> Unit, () -> Unit) -> Unit)? = null,
+    onOpenBrowser: () -> Unit = {},
     holderName: String?,
     hasNfc: Boolean = true,
     servesRemoteAccess: Boolean = true,
@@ -975,15 +1010,9 @@ private fun HomeScreen(
                         if (cardAvailable) {
                             BrowserHarness(
                                 cardService = browserCardService,
-                                pinCache = pinCache,
-                                nfcStatus = nfcStatus,
-                                nfcPrimed = nfcPrimed,
-                                nfcCardKind = nfcSnapshot.cardKind,
-                                nfcCardProblem = nfcSnapshot.cardProblem,
                                 enabled = browserAvailable,
                                 onPrepareAuthentication = onPrepareAuthentication,
-                                onNfcConnect = { can, pin1 -> onNfcConnect(can, pin1) },
-                                onWrongPin = onWrongPin,
+                                onOpen = onOpenBrowser,
                                 launcher = { onOpen ->
                                     NavigationRow(
                                         icon = painterResource(R.drawable.ic_globe),
