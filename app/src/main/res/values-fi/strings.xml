@@ -144,4 +144,8 @@ Myöntäjältä saatua koodia voi silti yrittää: kortti päättää eikä kulu
     <string name="browser_link">Linkki</string>
     <string name="browser_client_cert_title">Esitetäänkö varmenne?</string>
     <string name="browser_client_cert_prompt">%1$s pyytää henkilövarmennettasi.</string>
+    <string name="browser_forward">Eteenpäin</string>
+    <string name="browser_reload">Lataa uudelleen</string>
+    <string name="browser_secure">Suojattu</string>
+    <string name="browser_address_hint">Anna osoite</string>
 </resources>

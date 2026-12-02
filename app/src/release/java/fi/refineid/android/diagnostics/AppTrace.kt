@@ -26,6 +26,7 @@ import fi.refineid.android.rapp.RappBleGattEvent
 import fi.refineid.android.rapp.RappBleServerStep
 import fi.refineid.android.rapp.RappDialRefusal
 import fi.refineid.android.rapp.RappTransportProfile
+import fi.refineid.android.ui.BrowserWebAuthenticationSupport
 import fi.refineid.android.usb.AuthenticationStatus
 import fi.refineid.android.usb.CardPresence
 import fi.refineid.android.usb.ReaderConnectionStatus
@@ -183,6 +184,8 @@ internal object AppTrace {
     ) = Unit
 
     fun browserNavigationBlocked() = Unit
+
+    fun browserWebAuthentication(support: BrowserWebAuthenticationSupport) = Unit
 
     fun browserTlsError(primaryError: Int) = Unit
 

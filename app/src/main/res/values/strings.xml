@@ -146,4 +146,8 @@ A code from the issuer can still be tried: the card decides and spends nothing.<
     <string name="browser_link">Link</string>
     <string name="browser_client_cert_title">Present certificate?</string>
     <string name="browser_client_cert_prompt">%1$s is requesting your identity certificate.</string>
+    <string name="browser_forward">Forward</string>
+    <string name="browser_reload">Reload</string>
+    <string name="browser_secure">Secure</string>
+    <string name="browser_address_hint">Enter an address</string>
 </resources>

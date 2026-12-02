@@ -63,6 +63,7 @@ internal object UiAutomationIds {
     const val BROWSER_PROGRESS = "browserProgress"
     const val BROWSER_SUGGESTION = "browserSuggestion"
     const val BROWSER_MENU_ACTION = "browserMenuAction"
+    const val BROWSER_CLOSE_ACTION = "browserCloseAction"
     const val BROWSER_COPY_LINK_ACTION = "browserCopyLinkAction"
     const val BROWSER_SHARE_ACTION = "browserShareAction"
     const val BROWSER_OPEN_EXTERNAL_ACTION = "browserOpenExternalAction"

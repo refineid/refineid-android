@@ -21,8 +21,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Button
@@ -436,10 +437,14 @@ private fun BrowserDialogContent(
                 .semantics { testTagsAsResourceId = true },
         color = MaterialTheme.colorScheme.background,
     ) {
-        // The page owns the whole screen; the browsing controls float
-        // over its bottom edge, the way the reference platform's
-        // browser keeps its bar over the content.
-        Box(modifier = Modifier.fillMaxSize()) {
+        // The toolbar names the site above the page, and the page scrolls
+        // under nothing: the chrome a browser keeps, in the place it keeps it.
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .imePadding(),
+        ) {
             val chooseFiles = rememberBrowserFileChooser()
             val chromeClient = remember(page, chooseFiles) { BrowserChromeClient(page, chooseFiles) }
             var liveWebView by remember { mutableStateOf<WebView?>(null) }
@@ -457,22 +462,25 @@ private fun BrowserDialogContent(
                 if (view != null && view.canGoBack()) view.goBack() else onClose()
             }
 
-            BrowserWebView(
-                client = webViewClient,
-                chromeClient = chromeClient,
-                onWebViewCreated = { liveWebView = it },
-                onWebViewReleased = { liveWebView = null },
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            BrowserControlsBar(
+            BrowserToolbar(
                 page = page,
                 signatureStatus = signatureStatus,
                 onNavigate = navigate,
                 onBack = { liveWebView?.takeIf { it.canGoBack() }?.goBack() },
                 onForward = { liveWebView?.takeIf { it.canGoForward() }?.goForward() },
                 onReload = { liveWebView?.reload() },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                onClose = onClose,
+            )
+
+            BrowserWebView(
+                client = webViewClient,
+                chromeClient = chromeClient,
+                onWebViewCreated = { liveWebView = it },
+                onWebViewReleased = { liveWebView = null },
+                modifier =
+                    Modifier
+                        .weight(BROWSER_PAGE_WEIGHT)
+                        .navigationBarsPadding(),
             )
         }
     }
@@ -509,9 +517,7 @@ private fun BrowserWebView(
                 }
             },
             modifier =
-                modifier
-                    .safeDrawingPadding()
-                    .testTag(UiAutomationIds.BROWSER_VIEW),
+                modifier.testTag(UiAutomationIds.BROWSER_VIEW),
             onRelease = { webView ->
                 onWebViewReleased()
                 webView.stopLoading()
@@ -1055,6 +1061,7 @@ private fun WebView.configureFullFeaturedBrowser() {
         setAcceptCookie(true)
         setAcceptThirdPartyCookies(this@configureFullFeaturedBrowser, true)
     }
+    AppTrace.browserWebAuthentication(BrowserWebAuthentication.enable(settings))
 }
 
 private fun Uri.isHttps(): Boolean = scheme.equals(HTTPS_SCHEME, ignoreCase = true)
@@ -1082,6 +1089,7 @@ private val UNLOCK_DIALOG_SPACING = 14.dp
 private const val UNLOCK_BUTTON_WEIGHT = 1f
 private val PIN_DIALOG_PADDING = 24.dp
 private val PIN_DIALOG_ITEM_SPACING = 16.dp
+private const val BROWSER_PAGE_WEIGHT = 1F
 private const val NO_ISSUER_CERTIFICATES = 0
 private const val NO_KEY_TYPES = 0
 private const val NO_ISSUER_HINTS = 0

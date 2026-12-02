@@ -30,6 +30,7 @@ import fi.refineid.android.rapp.RappBleLinkFailure
 import fi.refineid.android.rapp.RappBleServerStep
 import fi.refineid.android.rapp.RappDialRefusal
 import fi.refineid.android.rapp.RappTransportProfile
+import fi.refineid.android.ui.BrowserWebAuthenticationSupport
 import fi.refineid.android.usb.AuthenticationStatus
 import fi.refineid.android.usb.CardPresence
 import fi.refineid.android.usb.ReaderConnectionStatus
@@ -634,6 +635,11 @@ internal object AppTrace {
 
     fun browserNavigationBlocked() {
         debug("browser:navigation-blocked")
+    }
+
+    /** The WebAuthn level the WebView accepted for this browser. */
+    fun browserWebAuthentication(support: BrowserWebAuthenticationSupport) {
+        debug("browser:web-authentication support=" + support)
     }
 
     fun browserTlsError(primaryError: Int) {

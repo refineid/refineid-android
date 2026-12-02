@@ -144,4 +144,8 @@ En kod från utfärdaren kan ändå prövas: kortet avgör och förbrukar inget.
     <string name="browser_link">Länk</string>
     <string name="browser_client_cert_title">Visa certifikat?</string>
     <string name="browser_client_cert_prompt">%1$s begär ditt identitetscertifikat.</string>
+    <string name="browser_forward">Framåt</string>
+    <string name="browser_reload">Ladda om</string>
+    <string name="browser_secure">Skyddad</string>
+    <string name="browser_address_hint">Ange adress</string>
 </resources>

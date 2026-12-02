@@ -143,4 +143,8 @@
     <string name="browser_link">Link</string>
     <string name="browser_client_cert_title">Kas esitada sertifikaat?</string>
     <string name="browser_client_cert_prompt">%1$s küsib sinu isikutuvastussertifikaati.</string>
+    <string name="browser_forward">Edasi</string>
+    <string name="browser_reload">Laadi uuesti</string>
+    <string name="browser_secure">Turvaline</string>
+    <string name="browser_address_hint">Sisesta aadress</string>
 </resources>
