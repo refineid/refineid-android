@@ -13,7 +13,16 @@ class PasskeyResponseTest {
     fun `a registration response names the credential and carries the attestation`() {
         val credentialId = "derived-credential".toByteArray(Charsets.UTF_8)
         val attestationObject = "attestation".toByteArray(Charsets.UTF_8)
-        val json = JSONObject(PasskeyResponse.creation(credentialId, attestationObject, CLIENT_DATA))
+        val json =
+            JSONObject(
+                PasskeyResponse.creation(
+                    credentialId = credentialId,
+                    attestationObject = attestationObject,
+                    authenticatorData = AUTHENTICATOR_DATA,
+                    publicKeyAlgorithm = COSE_ALGORITHM_ES384,
+                    serializedClientData = CLIENT_DATA,
+                ),
+            )
         assertEquals("public-key", json.getString("type"))
         assertEquals(PasskeyResponse.encodeBase64Url(credentialId), json.getString("id"))
         assertEquals(PasskeyResponse.encodeBase64Url(credentialId), json.getString("rawId"))
@@ -23,6 +32,8 @@ class PasskeyResponseTest {
             response.getString("attestationObject"),
         )
         assertEquals(CLIENT_DATA, String(decode(response.getString("clientDataJSON")), Charsets.UTF_8))
+        assertTrue(decode(response.getString("authenticatorData")).contentEquals(AUTHENTICATOR_DATA))
+        assertEquals(COSE_ALGORITHM_ES384, response.getInt("publicKeyAlgorithm"))
     }
 
     @Test
@@ -61,6 +72,8 @@ class PasskeyResponseTest {
     private fun decode(text: String): ByteArray = Base64.getUrlDecoder().decode(text)
 
     private companion object {
+        private val AUTHENTICATOR_DATA = "authenticator-data".toByteArray(Charsets.UTF_8)
+
         private const val CLIENT_DATA =
             "{\"type\":\"webauthn.create\",\"challenge\":\"challenge\"," +
                 "\"origin\":\"https://example.test\",\"crossOrigin\":false}"

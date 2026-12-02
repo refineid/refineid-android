@@ -191,6 +191,8 @@ internal object AppTrace {
 
     fun passkeyAsked(kind: PasskeyRequestKind) = Unit
 
+    fun passkeyClientDataUnmatched(hash: String) = Unit
+
     fun passkeyStep(step: PasskeyCeremonyStep) = Unit
 
     fun browserTlsError(primaryError: Int) = Unit

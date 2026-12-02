@@ -38,6 +38,8 @@ internal class PasskeyClientData private constructor(
         private const val CROSS_ORIGIN_KEY = "crossOrigin"
         private const val PACKAGE_KEY = "androidPackageName"
         private const val QUOTE = "\""
+        private const val PATH_SEPARATOR = '/'
+        private const val SCHEME_SEPARATOR = "://"
         private const val CROSS_ORIGIN_FALSE = "false"
         private const val SHA_256 = "SHA-256"
 
@@ -82,20 +84,44 @@ internal class PasskeyClientData private constructor(
             origin: String,
             callerPackage: String?,
         ): List<String> {
-            val head =
-                member(TYPE_KEY, kind.type) + "," + member(CHALLENGE_KEY, challenge) + "," + member(ORIGIN_KEY, origin)
+            val origins = origins(origin)
             val crossOrigin = "," + QUOTE + CROSS_ORIGIN_KEY + QUOTE + ":" + CROSS_ORIGIN_FALSE
             val packages = callerPackage?.let { "," + member(PACKAGE_KEY, it) }
             val optional = listOfNotNull(crossOrigin, packages)
+            val heads =
+                origins.map {
+                    member(TYPE_KEY, kind.type) + "," + member(CHALLENGE_KEY, challenge) + "," +
+                        member(ORIGIN_KEY, it)
+                }
             return buildList {
-                add(json(head))
-                optional.forEach { add(json(head + it)) }
-                optional.forEach { first ->
-                    optional.forEach { second ->
-                        if (first !== second) add(json(head + first + second))
+                for (head in heads) {
+                    add(json(head))
+                    optional.forEach { add(json(head + it)) }
+                    optional.forEach { first ->
+                        optional.forEach { second ->
+                            if (first !== second) add(json(head + first + second))
+                        }
                     }
                 }
             }.distinct()
+        }
+
+        /**
+         * The declared origin and its canonical forms: the platform hashes the
+         * origin it holds, which may omit or keep a path or a trailing separator
+         * that the calling app reported.
+         */
+        private fun origins(declared: String): List<String> {
+            val withoutTrailing = declared.trimEnd(PATH_SEPARATOR)
+            val schemeEnd = withoutTrailing.indexOf(SCHEME_SEPARATOR)
+            val authority =
+                if (schemeEnd < 0) {
+                    withoutTrailing.substringBefore(PATH_SEPARATOR)
+                } else {
+                    val head = withoutTrailing.substring(0, schemeEnd + SCHEME_SEPARATOR.length)
+                    head + withoutTrailing.substring(head.length).substringBefore(PATH_SEPARATOR)
+                }
+            return listOf(declared, withoutTrailing, authority).filter { it.isNotEmpty() }.distinct()
         }
 
         private fun member(

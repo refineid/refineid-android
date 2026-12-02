@@ -52,6 +52,8 @@ internal object PasskeyCeremonyResponses {
                 PasskeyResponse.creation(
                     credentialId,
                     PasskeyProtocol.noneAttestationObject(authenticatorData),
+                    authenticatorData,
+                    coseKey.algorithm.coseId,
                     serializedClientData,
                 ),
                 credentialId,

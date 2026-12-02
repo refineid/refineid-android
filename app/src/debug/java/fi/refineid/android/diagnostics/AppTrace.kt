@@ -649,6 +649,11 @@ internal object AppTrace {
         debug("passkey:asked kind=" + kind)
     }
 
+    /** The client data hash Credential Manager supplied; the response must hash to it. */
+    fun passkeyClientDataUnmatched(hash: String) {
+        debug("passkey:client-data-hash=" + hash)
+    }
+
     /** One ceremony step; a refusing step is written as an error line with its name only. */
     fun passkeyStep(step: PasskeyCeremonyStep) {
         if (step.isFailure) {

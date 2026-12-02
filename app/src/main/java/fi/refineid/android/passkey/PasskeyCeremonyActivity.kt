@@ -168,16 +168,18 @@ internal class PasskeyCeremonyActivity : Activity() {
 
     private fun parseOptions(json: String): Boolean {
         val declaredOrigin = origin ?: return false
+        val hash = clientDataHash ?: return false
         clientDataJson =
             PasskeyClientData
                 .of(
                     json,
                     declaredOriginText,
                     callerPackage,
-                    clientDataHash ?: return false,
+                    hash,
                     if (isCreate) PasskeyClientData.Kind.CREATE else PasskeyClientData.Kind.GET,
                 )?.use(PasskeyClientData::serialized)
         if (clientDataJson == null) {
+            AppTrace.passkeyClientDataUnmatched(PasskeyResponse.encodeBase64Url(hash.copyBytes()))
             return false
         }
         return if (isCreate) {
