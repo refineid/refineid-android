@@ -11,6 +11,7 @@ internal enum class PasskeyCeremonyStep(
     PIN_REJECTED(true),
     PIN_LOCKED(true),
     CARD_READ_FAILED(true),
+    ALGORITHM_UNSUPPORTED(true),
     RESPONSE_REFUSED(true),
     RESPONSE_BUILT(false),
 }

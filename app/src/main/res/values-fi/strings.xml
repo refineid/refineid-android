@@ -45,6 +45,7 @@
     <string name="pin_invalid">Virheellinen PIN</string>
     <string name="pin_refused">Kortti hylkäsi PIN-koodin</string>
     <string name="card_read_failed">Korttia ei voitu lukea</string>
+    <string name="passkey_algorithm_unsupported">Sivusto ei hyväksy kortin allekirjoitusta</string>
     <string name="pair_computer">Etäkäyttö</string>
     <string name="section_identity">Identiteetti</string>
     <string name="forget_identity">Unohda henkilöllisyys</string>

@@ -12,6 +12,19 @@ internal class PasskeyRegistration(
     val credentialId: ByteArray,
 )
 
+/** What a registration produced: the response, or the reason the card cannot serve this site. */
+internal sealed class PasskeyRegistrationOutcome {
+    class Registered(
+        val registration: PasskeyRegistration,
+    ) : PasskeyRegistrationOutcome()
+
+    /** The site offers no algorithm the card's key can sign for, so no credential is made. */
+    data object AlgorithmNotOffered : PasskeyRegistrationOutcome()
+
+    /** The card's certificate could not be turned into a public key. */
+    data object CardUnreadable : PasskeyRegistrationOutcome()
+}
+
 /**
  * Builds the WebAuthn responses from the card's authentication certificate.
  * The signature comes from a caller-supplied operation, so the card, its PIN
@@ -20,22 +33,24 @@ internal class PasskeyRegistration(
 internal object PasskeyCeremonyResponses {
     private const val X509_CERTIFICATE_TYPE = "X.509"
 
-    /** A `none`-attestation registration for the card's key, or null when the card cannot serve the site. */
+    /** A `none`-attestation registration for the card's key, or the reason the card cannot serve the site. */
     fun registration(
         certificate: NativeAuthenticationCertificate,
         options: PasskeyCreationOptions,
-    ): PasskeyRegistration? {
-        val spki = publicKeySpki(certificate) ?: return null
-        val coseKey = PasskeyCosePublicKey.fromSpki(spki) ?: return null
+    ): PasskeyRegistrationOutcome {
+        val spki = publicKeySpki(certificate) ?: return PasskeyRegistrationOutcome.CardUnreadable
+        val coseKey = PasskeyCosePublicKey.fromSpki(spki) ?: return PasskeyRegistrationOutcome.CardUnreadable
         if (coseKey.algorithm !in options.algorithms) {
-            return null
+            return PasskeyRegistrationOutcome.AlgorithmNotOffered
         }
         val credentialId = PasskeyProtocol.credentialId(spki, options.relyingPartyId)
         val authenticatorData =
             PasskeyProtocol.attestedAuthenticatorData(options.relyingPartyId, credentialId, coseKey)
-        return PasskeyRegistration(
-            PasskeyResponse.creation(credentialId, PasskeyProtocol.noneAttestationObject(authenticatorData)),
-            credentialId,
+        return PasskeyRegistrationOutcome.Registered(
+            PasskeyRegistration(
+                PasskeyResponse.creation(credentialId, PasskeyProtocol.noneAttestationObject(authenticatorData)),
+                credentialId,
+            ),
         )
     }
 

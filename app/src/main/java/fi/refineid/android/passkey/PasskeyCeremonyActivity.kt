@@ -271,7 +271,7 @@ internal class PasskeyCeremonyActivity : Activity() {
         }
         custody.keep(retention, digits)
         service.requestAuthenticationCertificate { certificate ->
-            val registration =
+            val outcome =
                 certificate?.let { held ->
                     try {
                         PasskeyCeremonyResponses.registration(held, options)
@@ -279,11 +279,24 @@ internal class PasskeyCeremonyActivity : Activity() {
                         held.close()
                     }
                 }
-            if (registration == null) {
-                AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_REFUSED)
-                onMain { show(R.string.card_read_failed) }
-                return@requestAuthenticationCertificate
-            }
+            val registration =
+                when (outcome) {
+                    is PasskeyRegistrationOutcome.Registered -> {
+                        outcome.registration
+                    }
+
+                    PasskeyRegistrationOutcome.AlgorithmNotOffered -> {
+                        AppTrace.passkeyStep(PasskeyCeremonyStep.ALGORITHM_UNSUPPORTED)
+                        onMain { show(R.string.passkey_algorithm_unsupported) }
+                        return@requestAuthenticationCertificate
+                    }
+
+                    PasskeyRegistrationOutcome.CardUnreadable, null -> {
+                        AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_REFUSED)
+                        onMain { show(R.string.card_read_failed) }
+                        return@requestAuthenticationCertificate
+                    }
+                }
             AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
             handleStore.write(registration.credentialId, options.copyUserId())
             PendingIntentHandler.setCreateCredentialResponse(
