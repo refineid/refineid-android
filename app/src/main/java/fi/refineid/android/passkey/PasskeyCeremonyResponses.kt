@@ -53,6 +53,7 @@ internal object PasskeyCeremonyResponses {
                     credentialId,
                     PasskeyProtocol.noneAttestationObject(authenticatorData),
                     authenticatorData,
+                    spki.copyBytes(),
                     coseKey.algorithm.coseId,
                     serializedClientData,
                 ),

@@ -19,6 +19,7 @@ class PasskeyResponseTest {
                     credentialId = credentialId,
                     attestationObject = attestationObject,
                     authenticatorData = AUTHENTICATOR_DATA,
+                    publicKeySpki = PUBLIC_KEY_SPKI,
                     publicKeyAlgorithm = COSE_ALGORITHM_ES384,
                     serializedClientData = CLIENT_DATA,
                 ),
@@ -73,6 +74,7 @@ class PasskeyResponseTest {
 
     private companion object {
         private val AUTHENTICATOR_DATA = "authenticator-data".toByteArray(Charsets.UTF_8)
+        private val PUBLIC_KEY_SPKI = "public-key-spki".toByteArray(Charsets.UTF_8)
 
         private const val CLIENT_DATA =
             "{\"type\":\"webauthn.create\",\"challenge\":\"challenge\"," +

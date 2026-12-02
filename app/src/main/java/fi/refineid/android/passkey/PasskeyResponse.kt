@@ -18,6 +18,8 @@ internal object PasskeyResponse {
     private const val CLIENT_DATA_JSON_KEY = "clientDataJSON"
     private const val ATTESTATION_OBJECT_KEY = "attestationObject"
     private const val PUBLIC_KEY_ALGORITHM_KEY = "publicKeyAlgorithm"
+    private const val PUBLIC_KEY_KEY = "publicKey"
+    private const val AUTHENTICATOR_ATTACHMENT_KEY = "authenticatorAttachment"
     private const val AUTHENTICATOR_DATA_KEY = "authenticatorData"
     private const val SIGNATURE_KEY = "signature"
     private const val USER_HANDLE_KEY = "userHandle"
@@ -30,16 +32,19 @@ internal object PasskeyResponse {
         credentialId: ByteArray,
         attestationObject: ByteArray,
         authenticatorData: ByteArray,
+        publicKeySpki: ByteArray,
         publicKeyAlgorithm: Int,
         serializedClientData: String,
     ): String =
         credential(credentialId)
+            .put(AUTHENTICATOR_ATTACHMENT_KEY, TRANSPORT_INTERNAL)
             .put(
                 RESPONSE_KEY,
                 JSONObject()
                     .put(CLIENT_DATA_JSON_KEY, encodeClientData(serializedClientData))
                     .put(ATTESTATION_OBJECT_KEY, encodeBase64Url(attestationObject))
                     .put(AUTHENTICATOR_DATA_KEY, encodeBase64Url(authenticatorData))
+                    .put(PUBLIC_KEY_KEY, encodeBase64Url(publicKeySpki))
                     .put(PUBLIC_KEY_ALGORITHM_KEY, publicKeyAlgorithm)
                     .put(TRANSPORTS_KEY, JSONArray().put(TRANSPORT_INTERNAL)),
             ).toString()
