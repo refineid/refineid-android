@@ -140,14 +140,27 @@ set as `credential_service_primary`, probe pages on a localhost origin behind
   error: 28 Device ineligible`, and Play services' `Fido2FullScreenActivity`
   appeared instead of Credential Manager.
 
-Consequence: on this device Chrome asks this provider at login and never asks
-it at registration, so no passkey can be created from Chrome and the login
-route has no credential to return. Registration needs a caller whose `create`
-reaches Credential Manager: an application that calls Credential Manager
-directly, or a browser whose routing does. The privileged-caller allowlist
-above is still required before an assertion can use an origin, and it remains
-an owner trust decision; this repository forbids shipping a fingerprint
-without one. The card-backed protocol layer is built and tested independently
+Observed on the same device and day, in a WebView of this app with
+`android.permission.CREDENTIAL_MANAGER_SET_ORIGIN` declared: the platform
+granted browser level (`browser:web-authentication configured=BROWSER`), and
+one page produced `passkey:asked kind=CREATE` and another
+`passkey:asked kind=GET`. The embedded browser reaches this provider for both
+operations.
+
+Consequence: the in-app browser is the vehicle. Its WebView runs at browser
+level and Credential Manager hands it both requests; the caller is this app
+itself, so the privileged-caller allowlist can name this build alone and no
+third-party browser fingerprint enters the trust list. Registration and
+assertion are therefore implementable and testable in this app without a
+trust decision about anyone else's browser.
+
+Chrome on this device stays assertion-only: it asks this provider at login and
+never at registration, so a passkey registered here cannot be created from
+Chrome on this phone. Samsung Pass, the phone's other provider, refused the
+same WebView caller ("passkeys cannot be used with this browser") and asked the
+holder for a fingerprint while offering to create a passkey in its own store;
+this provider offered no entry, so nothing was created and no card secret was
+involved. The card-backed protocol layer is built and tested independently
 (`app/src/main/java/fi/refineid/android/passkey`).
 
 ## 6. Control structure
@@ -222,12 +235,11 @@ no PIN custody rule; the card's signing and PIN handling are reused as they are.
 
 1. **Probe**: a provider that records whether Credential Manager asked it, with
    the holder selecting RefineID as the passkey provider. Done on 2026-12-02
-   for assertion in Chrome and for registration (section 5a): the login route
-   reaches this provider and the registration route does not.
-2. **Registration and assertion** against a test relying party, observed on a
-   physical device with the card, including a wrong PIN and a removed card.
-   Starts once a `create` vehicle exists and the owner settles the
-   privileged-caller allowlist (section 5a).
+   (section 5a): the embedded browser reaches this provider for registration
+   and assertion, and Chrome on this device reaches it for assertion only.
+2. **Registration and assertion** against a test relying party in the in-app
+   browser, observed on a physical device with the card, including a wrong PIN
+   and a removed card. Starts once the ceremony exists; the vehicle does.
 3. **Assertion on a second device with the same card**, to prove the derived
    identifier needs nothing from the first phone.
 
