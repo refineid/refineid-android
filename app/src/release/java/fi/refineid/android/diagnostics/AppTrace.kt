@@ -22,6 +22,7 @@ import fi.refineid.android.core.QualifiedSigningAlgorithm
 import fi.refineid.android.nfc.NfcReaderStatus
 import fi.refineid.android.nfc.SignTapClaim
 import fi.refineid.android.nfc.SignTapFailure
+import fi.refineid.android.passkey.PasskeyRequestKind
 import fi.refineid.android.rapp.RappBleGattEvent
 import fi.refineid.android.rapp.RappBleServerStep
 import fi.refineid.android.rapp.RappDialRefusal
@@ -186,6 +187,8 @@ internal object AppTrace {
     fun browserNavigationBlocked() = Unit
 
     fun browserWebAuthentication(support: BrowserWebAuthenticationSupport) = Unit
+
+    fun passkeyAsked(kind: PasskeyRequestKind) = Unit
 
     fun browserTlsError(primaryError: Int) = Unit
 

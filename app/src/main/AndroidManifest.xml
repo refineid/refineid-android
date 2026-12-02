@@ -77,6 +77,23 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Android 14 and later route passkey requests to the provider the holder
+             enables; see design record 0051. -->
+        <service
+            android:name=".passkey.CardPasskeyProviderService"
+            android:exported="true"
+            android:label="@string/passkey_provider_label"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
+            tools:targetApi="34">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.credentials.provider"
+                android:resource="@xml/passkey_provider" />
+        </service>
+
         <receiver
             android:name=".rapp.RappCustodianRestartReceiver"
             android:exported="false">
