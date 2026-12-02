@@ -1,0 +1,143 @@
+// Copyright 2026 Petri Koistinen. Licensed under the Apache License, Version 2.0.
+package fi.refineid.android.passkey
+
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.util.Base64
+
+/** A create request's options, checked once at the border. */
+internal class PasskeyCreationOptions internal constructor(
+    val relyingPartyId: RelyingPartyId,
+    private val ownedUserId: ByteArray,
+    val algorithms: List<PasskeyAlgorithm>,
+) : AutoCloseable {
+    fun copyUserId(): ByteArray = ownedUserId.copyOf()
+
+    override fun close() {
+        ownedUserId.fill(0)
+    }
+
+    override fun toString(): String = "PasskeyCreationOptions(rp=" + relyingPartyId + ", algorithms=" + algorithms + ")"
+}
+
+/** A get request's options, checked once at the border. */
+internal class PasskeyAssertionOptions internal constructor(
+    val relyingPartyId: RelyingPartyId,
+    val allowedCredentialIds: List<ByteArray>,
+) {
+    override fun toString(): String =
+        "PasskeyAssertionOptions(rp=" + relyingPartyId.value +
+            ", credentials=" + allowedCredentialIds.size + ")"
+}
+
+/**
+ * The WebAuthn options Credential Manager delivers as JSON. The challenge is
+ * not read here: the platform already hashed the client data and hands that
+ * hash to the provider, so only the relying party, the account handle and
+ * the offered algorithms matter to this authenticator.
+ */
+internal object PasskeyRequestOptions {
+    private const val RELYING_PARTY_KEY = "rp"
+    private const val RELYING_PARTY_NAME_KEY = "name"
+    private const val RELYING_PARTY_ID_KEY = "id"
+    private const val USER_KEY = "user"
+    private const val USER_ID_KEY = "id"
+    private const val PARAMETERS_KEY = "pubKeyCredParams"
+    private const val ALGORITHM_KEY = "alg"
+    private const val CREDENTIAL_TYPE_KEY = "type"
+    private const val PUBLIC_KEY_TYPE = "public-key"
+    private const val ALLOWED_CREDENTIALS_KEY = "allowCredentials"
+    private const val CREDENTIAL_ID_KEY = "id"
+    private const val RELYING_PARTY_IDENTIFIER_KEY = "rpId"
+    private const val NO_ALGORITHM = Int.MIN_VALUE
+
+    /** A create request, or null when its options name no site or no algorithm this card can sign. */
+    fun creation(
+        json: String,
+        origin: PasskeyOrigin,
+    ): PasskeyCreationOptions? =
+        try {
+            val root = JSONObject(json)
+            val relyingPartyId =
+                relyingPartyId(
+                    root.optJSONObject(RELYING_PARTY_KEY)?.optString(RELYING_PARTY_ID_KEY),
+                    origin,
+                ) ?: return null
+            val userId = decodeBase64Url(root.optJSONObject(USER_KEY)?.optString(USER_ID_KEY)) ?: return null
+            val algorithms = algorithms(root.optJSONArray(PARAMETERS_KEY))
+            if (algorithms.isEmpty()) {
+                userId.fill(0)
+                return null
+            }
+            PasskeyCreationOptions(relyingPartyId, userId, algorithms)
+        } catch (_: JSONException) {
+            null
+        }
+
+    /** A get request, or null when its options name no site. */
+    fun assertion(
+        json: String,
+        origin: PasskeyOrigin,
+    ): PasskeyAssertionOptions? =
+        try {
+            val root = JSONObject(json)
+            val relyingPartyId =
+                relyingPartyId(root.optString(RELYING_PARTY_IDENTIFIER_KEY), origin) ?: return null
+            PasskeyAssertionOptions(
+                relyingPartyId,
+                credentialIds(root.optJSONArray(ALLOWED_CREDENTIALS_KEY)),
+            )
+        } catch (_: JSONException) {
+            null
+        }
+
+    /** The request's relying party, or the origin's host when it names none. */
+    private fun relyingPartyId(
+        raw: String?,
+        origin: PasskeyOrigin,
+    ): RelyingPartyId? {
+        val candidate = if (raw.isNullOrEmpty()) origin.host else raw
+        val relyingPartyId = RelyingPartyId.of(candidate.lowercase()) ?: return null
+        return if (origin.covers(relyingPartyId)) relyingPartyId else null
+    }
+
+    /** The offered algorithms this card can satisfy, first offer first. */
+    private fun algorithms(parameters: JSONArray?): List<PasskeyAlgorithm> {
+        if (parameters == null) {
+            return emptyList()
+        }
+        val offered = LinkedHashSet<PasskeyAlgorithm>()
+        for (index in 0 until parameters.length()) {
+            val parameter = parameters.optJSONObject(index) ?: continue
+            if (parameter.optString(CREDENTIAL_TYPE_KEY).equals(PUBLIC_KEY_TYPE, ignoreCase = true)) {
+                PasskeyAlgorithm.forCoseId(parameter.optInt(ALGORITHM_KEY, NO_ALGORITHM))?.let(offered::add)
+            }
+        }
+        return offered.toList()
+    }
+
+    /** The credential identifiers a get request allows; empty means any credential for the site. */
+    private fun credentialIds(credentials: JSONArray?): List<ByteArray> {
+        if (credentials == null) {
+            return emptyList()
+        }
+        val identifiers = ArrayList<ByteArray>(credentials.length())
+        for (index in 0 until credentials.length()) {
+            val credential = credentials.optJSONObject(index) ?: continue
+            decodeBase64Url(credential.optString(CREDENTIAL_ID_KEY))?.let(identifiers::add)
+        }
+        return identifiers
+    }
+
+    private fun decodeBase64Url(text: String?): ByteArray? {
+        if (text.isNullOrEmpty()) {
+            return null
+        }
+        return try {
+            Base64.getUrlDecoder().decode(text)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+}

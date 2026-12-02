@@ -1,0 +1,75 @@
+// Copyright 2026 Petri Koistinen. Licensed under the Apache License, Version 2.0.
+package fi.refineid.android.passkey
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Base64
+
+/**
+ * The credential JSON a provider returns. A provider that obtained an origin
+ * signs the client data hash the platform supplied, and only the caller knows
+ * the bytes it hashed, so `clientDataJSON` carries a placeholder the caller
+ * replaces.
+ */
+internal object PasskeyResponse {
+    private const val ID_KEY = "id"
+    private const val RAW_ID_KEY = "rawId"
+    private const val TYPE_KEY = "type"
+    private const val PUBLIC_KEY_TYPE = "public-key"
+    private const val RESPONSE_KEY = "response"
+    private const val CLIENT_DATA_JSON_KEY = "clientDataJSON"
+    private const val ATTESTATION_OBJECT_KEY = "attestationObject"
+    private const val AUTHENTICATOR_DATA_KEY = "authenticatorData"
+    private const val SIGNATURE_KEY = "signature"
+    private const val USER_HANDLE_KEY = "userHandle"
+    private const val CLIENT_EXTENSION_RESULTS_KEY = "clientExtensionResults"
+    private const val TRANSPORTS_KEY = "transports"
+    private const val TRANSPORT_INTERNAL = "internal"
+
+    /** The caller replaces this value with the client data it hashed. */
+    private const val CLIENT_DATA_PLACEHOLDER = "{}"
+
+    /** A `none`-attestation registration response for the derived credential identifier. */
+    fun creation(
+        credentialId: ByteArray,
+        attestationObject: ByteArray,
+    ): String =
+        credential(credentialId)
+            .put(
+                RESPONSE_KEY,
+                JSONObject()
+                    .put(CLIENT_DATA_JSON_KEY, placeholderClientData())
+                    .put(ATTESTATION_OBJECT_KEY, encodeBase64Url(attestationObject))
+                    .put(TRANSPORTS_KEY, JSONArray().put(TRANSPORT_INTERNAL)),
+            ).toString()
+
+    /** An assertion response; the account handle rides along only when one is stored. */
+    fun assertion(
+        credentialId: ByteArray,
+        authenticatorData: ByteArray,
+        signature: ByteArray,
+        userHandle: ByteArray?,
+    ): String {
+        val response =
+            JSONObject()
+                .put(CLIENT_DATA_JSON_KEY, placeholderClientData())
+                .put(AUTHENTICATOR_DATA_KEY, encodeBase64Url(authenticatorData))
+                .put(SIGNATURE_KEY, encodeBase64Url(signature))
+        if (userHandle != null && userHandle.isNotEmpty()) {
+            response.put(USER_HANDLE_KEY, encodeBase64Url(userHandle))
+        }
+        return credential(credentialId).put(RESPONSE_KEY, response).toString()
+    }
+
+    /** Base64url without padding, the encoding every WebAuthn field uses. */
+    fun encodeBase64Url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+
+    private fun credential(credentialId: ByteArray): JSONObject =
+        JSONObject()
+            .put(ID_KEY, encodeBase64Url(credentialId))
+            .put(RAW_ID_KEY, encodeBase64Url(credentialId))
+            .put(TYPE_KEY, PUBLIC_KEY_TYPE)
+            .put(CLIENT_EXTENSION_RESULTS_KEY, JSONObject())
+
+    private fun placeholderClientData(): String = encodeBase64Url(CLIENT_DATA_PLACEHOLDER.toByteArray(Charsets.UTF_8))
+}
