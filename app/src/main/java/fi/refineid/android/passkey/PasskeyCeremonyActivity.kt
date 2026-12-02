@@ -303,7 +303,12 @@ internal class PasskeyCeremonyActivity : Activity() {
                 intent,
                 CreatePublicKeyCredentialResponse(registration.json),
             )
-            onMain { finish() }
+            // The platform reads the answer only from a RESULT_OK result; a bare
+            // finish leaves its selector waiting on a request nobody answered.
+            onMain {
+                setResult(RESULT_OK, intent)
+                finish()
+            }
         }
     }
 
@@ -355,7 +360,10 @@ internal class PasskeyCeremonyActivity : Activity() {
             custody.keep(retention, digits)
             AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
             PendingIntentHandler.setGetCredentialResponse(intent, GetCredentialResponse(PublicKeyCredential(json)))
-            onMain { finish() }
+            onMain {
+                setResult(RESULT_OK, intent)
+                finish()
+            }
         }
     }
 
