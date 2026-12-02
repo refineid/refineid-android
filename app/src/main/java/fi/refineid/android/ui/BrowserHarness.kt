@@ -833,7 +833,7 @@ private class RefineIdWebViewClient(
         view: WebView,
         request: WebResourceRequest,
     ): Boolean {
-        val isBlocked = !request.url.isHttps()
+        val isBlocked = !(request.url.isHttps() || request.url.isLoopbackHttp())
         if (isBlocked) {
             AppTrace.browserNavigationBlocked()
         }
