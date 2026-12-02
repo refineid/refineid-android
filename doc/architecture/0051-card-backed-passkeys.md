@@ -99,6 +99,38 @@ there.
 4. The signature, credential identifier and optional account handle form the
    assertion JSON.
 
+## 5a. The provider contract constrains this design
+
+The Android credential provider contract does not hand a provider the site's
+origin, and a WebAuthn response must carry the `clientDataJSON` the relying
+party bound into `clientDataHash`.
+
+- A provider receives `requestJson` and `clientDataHash`, and returns a
+  response JSON containing `clientDataJSON`. Android's guidance is that a
+  provider that obtained the origin uses the supplied `clientDataHash` for the
+  signature and writes a placeholder `clientDataJSON`, because only the caller
+  knows the exact bytes it hashed.
+- The origin is available only through
+  `CallingAppInfo.getOrigin(privilegedAllowlist)`, which answers when the
+  caller is a privileged browser listed by package name and certificate
+  fingerprint in the provider's own allowlist JSON, and the caller holds
+  `android.permission.CREDENTIAL_MANAGER_SET_ORIGIN`.
+- A caller that is not such a browser gets no origin, and the provider would
+  have to derive the origin from the calling app's signature through Digital
+  Asset Links, which requires the relying party to publish `assetlinks.json`
+  for the calling app. That is not available for arbitrary sites.
+
+Observed on 2026-12-02 (SM-S901B, Android 16): Chrome performed a WebAuthn
+create through Google Play Services' FIDO2 API and answered `28 Device
+ineligible`; it never bound this provider. The in-app browser is this app, so a
+request from it carries no origin it could set. Whether the system treats
+WebView's browser-level WebAuthn as a privileged caller is unverified.
+
+Consequence: registration and assertion for arbitrary sites through a
+third-party credential provider are blocked for this app until the owner
+decides how to proceed. The card-backed protocol layer is built and tested
+independently of that decision (`app/src/main/java/fi/refineid/android/passkey`).
+
 ## 6. Control structure
 
 The holder controls the card's presence and the PIN. The provider controls what
@@ -176,6 +208,7 @@ no PIN custody rule; the card's signing and PIN handling are reused as they are.
    call Credential Manager directly and the outcome is reported as such.
 2. **Registration and assertion** against a test relying party, observed on a
    physical device with the card, including a wrong PIN and a removed card.
+   Not started: section 5a blocks it.
 3. **Assertion on a second device with the same card**, to prove the derived
    identifier needs nothing from the first phone.
 
