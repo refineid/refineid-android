@@ -146,5 +146,5 @@ En kod från utfärdaren kan ändå prövas: kortet avgör och förbrukar inget.
     <string name="browser_forward">Framåt</string>
     <string name="browser_reload">Ladda om</string>
     <string name="browser_secure">Skyddad</string>
-    <string name="browser_address_hint">Ange adress</string>
+    <string name="browser_address_hint">Adress</string>
 </resources>

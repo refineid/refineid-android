@@ -321,7 +321,14 @@ private fun BrowserDialog(
                 dismissOnBackPress = false,
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false,
-                securePolicy = SecureFlagPolicy.SecureOn,
+                // The chrome and the page stay capturable in a development build;
+                // the prompts that take a PIN keep their own secure windows.
+                securePolicy =
+                    if (BuildDiagnostics.SCREEN_CAPTURE_ALLOWED) {
+                        SecureFlagPolicy.Inherit
+                    } else {
+                        SecureFlagPolicy.SecureOn
+                    },
             ),
     ) {
         BrowserDialogContent(
