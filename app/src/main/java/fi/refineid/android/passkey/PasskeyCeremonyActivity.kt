@@ -28,6 +28,7 @@ import fi.refineid.android.core.Pin1Retention
 import fi.refineid.android.core.Pin1Submission
 import fi.refineid.android.core.Pin1VerificationResult
 import fi.refineid.android.diagnostics.AppTrace
+import fi.refineid.android.usb.CardPresence
 
 /**
  * One passkey ceremony: the site Credential Manager named, the card's
@@ -228,12 +229,13 @@ internal class PasskeyCeremonyActivity : Activity() {
         Thread { perform(service, submission) }.start()
     }
 
+    /** A card in the USB reader is read as it stands; otherwise the contactless reader serves. */
     private fun cardService(): AuthenticationCardService? {
         val application = application as RefineIdApplication
-        return if (application.nfcReaderController.hasNfc) {
-            application.nfcReaderController.authenticationCardService
-        } else {
-            application.readerController
+        return when {
+            application.readerController.snapshot.cardPresence == CardPresence.PRESENT -> application.readerController
+            application.nfcReaderController.hasNfc -> application.nfcReaderController.authenticationCardService
+            else -> application.readerController
         }
     }
 
