@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -74,66 +76,34 @@ import fi.refineid.android.nfc.NfcReaderStatus
 import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * The home screen's way into the browser: the tap, and the PIN preparation
+ * that precedes it. The browser itself is [BrowserScreen], drawn over the
+ * window by the screen that owns the destination.
+ */
 @Suppress("FunctionName", "ktlint:standard:function-naming")
 @Composable
 internal fun BrowserHarness(
     cardService: AuthenticationCardService?,
-    pinCache: fi.refineid.android.core.AuthenticationPinCache? = null,
-    nfcStatus: NfcReaderStatus? = null,
-    nfcPrimed: Boolean = false,
-    nfcCardKind: NfcCardKind? = null,
-    nfcCardProblem: NfcCardProblem? = null,
     enabled: Boolean = true,
     onPrepareAuthentication: ((() -> Unit, () -> Unit) -> Unit)? = null,
-    onNfcConnect: (CanSubmission?, Pin1Submission) -> Unit = { _, _ -> },
-    onWrongPin: (() -> Unit)? = null,
-    launcher: (@Composable (onOpen: () -> Unit) -> Unit)? = null,
+    onOpen: () -> Unit,
+    launcher: @Composable (onOpen: () -> Unit) -> Unit,
 ) {
     if (cardService == null) {
         return
     }
-    var isOpen by remember { mutableStateOf(false) }
     val open = {
         if (enabled) {
             AppTrace.browserOpened()
-            val showBrowser = { isOpen = true }
             if (cardService.requiresLocalPin) {
-                onPrepareAuthentication?.invoke(showBrowser, {}) ?: showBrowser()
+                onPrepareAuthentication?.invoke(onOpen, {}) ?: onOpen()
             } else {
-                showBrowser()
+                onOpen()
             }
         }
     }
-    if (launcher != null) {
-        launcher(open)
-    } else {
-        Button(
-            onClick = open,
-            enabled = enabled,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .testTag(UiAutomationIds.BROWSER_ACTION),
-        ) {
-            Text(stringResource(R.string.browser))
-        }
-    }
-    if (isOpen) {
-        BrowserDialog(
-            cardService = cardService,
-            pinCache = pinCache,
-            nfcStatus = nfcStatus,
-            nfcPrimed = nfcPrimed,
-            nfcCard = NfcCardAnswer(nfcCardKind, nfcCardProblem),
-            onPrepareAuthentication = onPrepareAuthentication,
-            onNfcConnect = onNfcConnect,
-            onWrongPin = onWrongPin,
-            onClose = {
-                AppTrace.browserClosed()
-                isOpen = false
-            },
-        )
-    }
+    launcher(open)
 }
 
 /** What the card in the field answered: its kind, or why it cannot be used. */
@@ -234,20 +204,19 @@ private fun rememberBrowserWebViewClient(
 
 @Suppress("FunctionName", "ktlint:standard:function-naming")
 @Composable
-// General sites need JavaScript; every signature stays behind the
-// holder's PIN.
-@SuppressLint("SetJavaScriptEnabled")
-private fun BrowserDialog(
+internal fun BrowserScreen(
     cardService: AuthenticationCardService,
     pinCache: fi.refineid.android.core.AuthenticationPinCache?,
     nfcStatus: NfcReaderStatus?,
     nfcPrimed: Boolean,
-    nfcCard: NfcCardAnswer,
+    nfcCardKind: NfcCardKind? = null,
+    nfcCardProblem: NfcCardProblem? = null,
     onNfcConnect: (CanSubmission?, Pin1Submission) -> Unit,
     onPrepareAuthentication: ((() -> Unit, () -> Unit) -> Unit)? = null,
     onWrongPin: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
+    val nfcCard = NfcCardAnswer(nfcCardKind, nfcCardProblem)
     val page = remember { BrowserPageState() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val isActive = remember { AtomicBoolean(true) }
@@ -313,31 +282,12 @@ private fun BrowserDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onClose,
-        properties =
-            DialogProperties(
-                dismissOnClickOutside = false,
-                dismissOnBackPress = false,
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-                // The chrome and the page stay capturable in a development build;
-                // the prompts that take a PIN keep their own secure windows.
-                securePolicy =
-                    if (BuildDiagnostics.SCREEN_CAPTURE_ALLOWED) {
-                        SecureFlagPolicy.Inherit
-                    } else {
-                        SecureFlagPolicy.SecureOn
-                    },
-            ),
-    ) {
-        BrowserDialogContent(
-            webViewClient = webViewClient,
-            page = page,
-            signatureStatus = signatureStatus,
-            onClose = onClose,
-        )
-    }
+    BrowserContent(
+        webViewClient = webViewClient,
+        page = page,
+        signatureStatus = signatureStatus,
+        onClose = onClose,
+    )
     BrowserPrompts(
         pinRequest = pinRequest,
         unlockRequest = unlockRequest,
@@ -431,7 +381,7 @@ private fun RetryWhenCardReady(
 
 @Suppress("FunctionName", "ktlint:standard:function-naming")
 @Composable
-private fun BrowserDialogContent(
+private fun BrowserContent(
     webViewClient: WebViewClient?,
     page: BrowserPageState,
     signatureStatus: BrowserSignatureStatus,
@@ -463,7 +413,7 @@ private fun BrowserDialogContent(
                     AppTrace.browserNavigationBlocked()
                 }
             }
-            // The dialog leaves back to this handler: pages first, then close.
+            // The browser leaves back to this handler: pages first, then close.
             BackHandler {
                 val view = liveWebView
                 if (view != null && view.canGoBack()) view.goBack() else onClose()
@@ -484,9 +434,12 @@ private fun BrowserDialogContent(
                 chromeClient = chromeClient,
                 onWebViewCreated = { liveWebView = it },
                 onWebViewReleased = { liveWebView = null },
+                // The page view draws through the window, not its own layer:
+                // without the clip it painted over the toolbar it sits under.
                 modifier =
                     Modifier
                         .weight(BROWSER_PAGE_WEIGHT)
+                        .clipToBounds()
                         .navigationBarsPadding(),
             )
         }
