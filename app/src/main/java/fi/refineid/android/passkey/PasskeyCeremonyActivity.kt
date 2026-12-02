@@ -114,8 +114,7 @@ internal class PasskeyCeremonyActivity : Activity() {
     private fun reuseHeldPin() {
         Thread {
             val service = cardService() ?: return@Thread
-            val retention = custody.retention(service) ?: return@Thread
-            val held = custody.held(retention) ?: return@Thread
+            val held = awaitHeldPin(service) ?: return@Thread
             onMain {
                 pinField.visibility = View.GONE
                 unlock.visibility = View.GONE
@@ -124,6 +123,23 @@ internal class PasskeyCeremonyActivity : Activity() {
             }
             perform(service, held)
         }.start()
+    }
+
+    /**
+     * The PIN held for the card, once the holder's card answers. The card is not
+     * on the phone when the ceremony opens, so the read waits for it instead of
+     * reporting a missing card before the holder has presented one.
+     */
+    private fun awaitHeldPin(service: AuthenticationCardService): Pin1Submission? {
+        repeat(CARD_WAIT_ATTEMPTS) {
+            val retention = custody.retention(service)
+            if (retention != null) {
+                custody.held(retention)?.let { return it }
+                return null
+            }
+            Thread.sleep(CARD_WAIT_INTERVAL_MILLIS)
+        }
+        return null
     }
 
     override fun onPause() {
@@ -357,5 +373,9 @@ internal class PasskeyCeremonyActivity : Activity() {
 
     private companion object {
         const val PADDING = 48
+
+        /** How long the ceremony waits for the holder's card before showing the PIN field. */
+        const val CARD_WAIT_ATTEMPTS = 25
+        const val CARD_WAIT_INTERVAL_MILLIS = 500L
     }
 }
