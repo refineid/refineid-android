@@ -235,6 +235,7 @@ internal fun BrowserToolbar(
                         },
                         onGo = go,
                         onReload = onReload,
+                        secure = BrowserAddress.of(page.url) != null,
                         reloadEnabled = page.url.isNotEmpty(),
                         modifier = Modifier.weight(ADDRESS_FIELD_WEIGHT),
                     )
@@ -280,7 +281,8 @@ internal fun BrowserToolbar(
 /**
  * The address bar: one field that shows the page's address and takes a typed
  * one in place. A tap takes the whole address, so typing replaces it; the
- * glyph inside the right end reloads the page shown.
+ * glyph inside the right end reloads the page shown. The lock marks a page
+ * that arrived over HTTPS, so an empty bar claims nothing.
  */
 @Suppress("FunctionName", "ktlint:standard:function-naming")
 @Composable
@@ -290,10 +292,10 @@ private fun BrowserAddressBar(
     onFocusChanged: (Boolean) -> Unit,
     onGo: (String) -> Unit,
     onReload: () -> Unit,
+    secure: Boolean,
     reloadEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val hint = stringResource(R.string.browser_address_hint)
     Surface(
         modifier = modifier.height(ADDRESS_BAR_HEIGHT),
         shape = RoundedCornerShape(ADDRESS_BAR_CORNER_RADIUS),
@@ -330,27 +332,20 @@ private fun BrowserAddressBar(
                             .padding(start = ADDRESS_BAR_START_PADDING),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        Icons.Filled.Lock,
-                        contentDescription = stringResource(R.string.browser_secure),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(SECURITY_ICON_SIZE),
-                    )
+                    if (secure) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = stringResource(R.string.browser_secure),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(SECURITY_ICON_SIZE),
+                        )
+                    }
                     Box(
                         modifier =
                             Modifier
                                 .weight(ADDRESS_TEXT_WEIGHT)
                                 .padding(horizontal = ADDRESS_TEXT_PADDING),
                     ) {
-                        if (field.text.isEmpty()) {
-                            Text(
-                                text = hint,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = BROWSER_ADDRESS_LINE,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                         innerTextField()
                     }
                     IconButton(
@@ -493,7 +488,6 @@ private fun startOrIgnore(
 private const val PLAIN_TEXT = "text/plain"
 private const val ADDRESS_FIELD_WEIGHT = 1F
 private const val ADDRESS_TEXT_WEIGHT = 1F
-private const val BROWSER_ADDRESS_LINE = 1
 private val PROGRESS_HEIGHT = 2.dp
 private val TOOLBAR_HORIZONTAL_PADDING = 4.dp
 private val TOOLBAR_VERTICAL_PADDING = 4.dp

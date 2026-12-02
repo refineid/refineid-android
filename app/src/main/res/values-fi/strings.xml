@@ -146,5 +146,4 @@ Myöntäjältä saatua koodia voi silti yrittää: kortti päättää eikä kulu
     <string name="browser_forward">Eteenpäin</string>
     <string name="browser_reload">Lataa uudelleen</string>
     <string name="browser_secure">Suojattu</string>
-    <string name="browser_address_hint">Osoite</string>
 </resources>
