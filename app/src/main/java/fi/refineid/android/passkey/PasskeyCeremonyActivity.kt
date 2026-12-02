@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -23,6 +24,7 @@ import fi.refineid.android.R
 import fi.refineid.android.RefineIdApplication
 import fi.refineid.android.core.AuthenticationCardService
 import fi.refineid.android.core.AuthenticationSignResult
+import fi.refineid.android.core.Pin1Retention
 import fi.refineid.android.core.Pin1Submission
 import fi.refineid.android.core.Pin1VerificationResult
 import fi.refineid.android.diagnostics.AppTrace
@@ -34,9 +36,12 @@ import fi.refineid.android.diagnostics.AppTrace
  * data and the platform's client data hash. The private key never leaves the
  * card and PIN 1 never leaves this screen.
  */
+@Suppress("TooManyFunctions")
 internal class PasskeyCeremonyActivity : Activity() {
     private lateinit var message: TextView
     private lateinit var pinField: EditText
+    private lateinit var unlock: Button
+    private var hasReusedHeldPin = false
 
     private var createdOptions: PasskeyCreationOptions? = null
     private var assertedOptions: PasskeyAssertionOptions? = null
@@ -45,6 +50,9 @@ internal class PasskeyCeremonyActivity : Activity() {
     private var isCreate = false
 
     private val handleStore by lazy { PasskeyHandleStore(this) }
+    private val custody by lazy {
+        PasskeyPinCustody((application as RefineIdApplication).authenticationPinCache)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,6 +104,26 @@ internal class PasskeyCeremonyActivity : Activity() {
         super.onResume()
         val application = application as RefineIdApplication
         application.nfcReaderController.attach(this)
+        if (!hasReusedHeldPin) {
+            hasReusedHeldPin = true
+            reuseHeldPin()
+        }
+    }
+
+    /** Runs the ceremony on the PIN 1 the app already holds, instead of asking for it again. */
+    private fun reuseHeldPin() {
+        Thread {
+            val service = cardService() ?: return@Thread
+            val retention = custody.retention(service) ?: return@Thread
+            val held = custody.held(retention) ?: return@Thread
+            onMain {
+                pinField.visibility = View.GONE
+                unlock.visibility = View.GONE
+                message.setText(R.string.card_reading_hold_still)
+                message.visibility = TextView.VISIBLE
+            }
+            perform(service, held)
+        }.start()
     }
 
     override fun onPause() {
@@ -151,12 +179,12 @@ internal class PasskeyCeremonyActivity : Activity() {
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
         layout.addView(pinField)
-        layout.addView(
+        unlock =
             Button(this).apply {
                 setText(R.string.unlock)
                 setOnClickListener { submit() }
-            },
-        )
+            }
+        layout.addView(unlock)
         message =
             TextView(this).apply {
                 setTextColor(Color.RED)
@@ -214,12 +242,16 @@ internal class PasskeyCeremonyActivity : Activity() {
         submission: Pin1Submission,
         options: PasskeyCreationOptions,
     ) {
+        val retention = custody.retention(service)
+        val digits = submission.copyBytes()
         val verification = service.verifyAuthenticationPin(submission)
         if (verification.result != Pin1VerificationResult.VERIFIED) {
+            custody.reject(digits)
             AppTrace.passkeyStep(stepOf(verification.result))
             onMain { show(errorOf(verification.result)) }
             return
         }
+        custody.keep(retention, digits)
         service.requestAuthenticationCertificate { certificate ->
             val registration =
                 certificate?.let { held ->
@@ -255,6 +287,8 @@ internal class PasskeyCeremonyActivity : Activity() {
             onMain { show(R.string.card_read_failed) }
             return
         }
+        val retention = custody.retention(service)
+        val digits = submission.copyBytes()
         service.requestAuthenticationCertificate { certificate ->
             val json =
                 certificate?.let { held ->
@@ -282,10 +316,12 @@ internal class PasskeyCeremonyActivity : Activity() {
                     }
                 }
             if (json == null) {
+                digits.fill(0)
                 AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_REFUSED)
                 onMain { show(R.string.card_read_failed) }
                 return@requestAuthenticationCertificate
             }
+            custody.keep(retention, digits)
             AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
             PendingIntentHandler.setGetCredentialResponse(intent, GetCredentialResponse(PublicKeyCredential(json)))
             onMain { finish() }
