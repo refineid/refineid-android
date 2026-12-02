@@ -411,7 +411,7 @@ private fun BrowserContent(
             val chromeClient = remember(page, chooseFiles) { BrowserChromeClient(page, chooseFiles) }
             var liveWebView by remember { mutableStateOf<WebView?>(null) }
             val navigate: (String) -> Unit = { typed ->
-                val destination = normalizeHttpsUrl(typed)
+                val destination = normalizePageUrl(typed)
                 if (destination != null) {
                     liveWebView?.loadUrl(destination)
                 } else {
@@ -1033,8 +1033,12 @@ private fun WebView.configureFullFeaturedBrowser() {
 
 private fun Uri.isHttps(): Boolean = scheme.equals(HTTPS_SCHEME, ignoreCase = true)
 
-/** Accept holder input as an HTTPS destination, or refuse it. */
-private fun normalizeHttpsUrl(input: String): String? {
+/** The loopback name answered by this device, which the platform trusts without TLS. */
+private fun Uri.isLoopbackHttp(): Boolean =
+    scheme.equals(LOOPBACK_SCHEME, ignoreCase = true) && LOOPBACK_HOST.equals(host, ignoreCase = true)
+
+/** Accept holder input as an HTTPS destination, or the loopback name, and refuse anything else. */
+private fun normalizePageUrl(input: String): String? {
     val candidate = input.trim()
     if (candidate.isEmpty()) {
         return null
@@ -1046,10 +1050,12 @@ private fun normalizeHttpsUrl(input: String): String? {
             HTTPS_SCHEME + SCHEME_SEPARATOR + candidate
         }
     val uri = withScheme.toUri()
-    return withScheme.takeIf { uri.isHttps() && !uri.host.isNullOrEmpty() }
+    return withScheme.takeIf { (uri.isHttps() || uri.isLoopbackHttp()) && !uri.host.isNullOrEmpty() }
 }
 
 private const val HTTPS_SCHEME = "https"
+private const val LOOPBACK_SCHEME = "http"
+private const val LOOPBACK_HOST = "localhost"
 private const val SCHEME_SEPARATOR = "://"
 private val UNLOCK_DIALOG_PADDING = 24.dp
 private val UNLOCK_DIALOG_SPACING = 14.dp
