@@ -159,13 +159,36 @@ browser on `https://passkeydemo.refineid.fi/`, debug build installed by
   `internal`; WebAuthn defines that member as `platform` or `cross-platform`,
   and the provider now sends `platform`.
 - With that corrected the converter advances to `attestationObject` and still
-  refuses it. This WebView's `ParseEcP256CoseKey` accepts only curve P-256, so
-  a P-384 COSE key never becomes a public key, the attested credential data
-  fails to decode, and the converter discards the whole response with
-  `MojoClassFromJSON failed to convert JSON: field missing or invalid:
-  attestationObject`. A P-256 or RSA (RS256) key converts; the FINEID card's
-  P-384 authentication key does not on this WebView version. The assertion
-  path parses no public key and is unaffected.
+  refuses it. In the browser at this version, `device/fido/public_key.cc`'s
+  `ParseEcP256CoseKey` returns null unless the key's curve is P-256 (at tag
+  `157.0.8103.50` the curve comparison opens the function), so a P-384 COSE key
+  never becomes a public key, the attested credential data fails to decode,
+  and the converter discards the whole response with `MojoClassFromJSON failed
+  to convert JSON: field missing or invalid: attestationObject`. A P-256 or
+  RSA (RS256) key converts; the FINEID card's P-384 authentication key does
+  not. The assertion path parses no public key and is unaffected.
+- At that version no provider change can pass that gate. The attested key has
+  to be the card's own: a P-256 stand-in would misdescribe the credential to
+  the site and could not sign for it, and the converter rejects any attested
+  key whose re-derived bytes differ from the `publicKey` the provider supplies.
+
+Chromium removed the curve gate on 2026-10-14 in "[webauthn] Accept COSE keys
+on unknown curves" (Fixed: 573133667). A curve it cannot convert now yields a
+`PublicKey` without subject public key info instead of failing the response.
+The change is in 158: at tags `158.0.8127.46` and `158.0.8127.108` the function
+is `ParseEc2CoseKey` and a non-P-256 curve returns that DER-less key. The
+converter then skips the comparison it can no longer make, and `publicKey`
+stays mandatory only for ES256 and EdDSA, so this provider's registration
+response converts as it stands.
+
+Confirmed on 2026-12-03: the Play Store updated Android System WebView on the
+same device from 157.0.8103.50 to 158.0.8127.46, and the same page, the same
+debug build and an unchanged provider response then created the credential. The
+demo stored algorithm `-35` under the card's derived identifier (the value the
+provider computes, `sL5dTMuh…`) and the page showed "Signed in as Korttipassi
+testi." Registration reads the authentication certificate and needs no PIN;
+the assertion does, and it was exercised separately. The gate is therefore the
+browser build, not the provider.
 
 Consequence: the in-app browser is the vehicle. Its WebView runs at browser
 level and Credential Manager hands it both requests; the caller is this app
