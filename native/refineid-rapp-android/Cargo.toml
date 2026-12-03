@@ -22,7 +22,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 refineid-rapp = { git = "https://github.com/RefineID/refineid-core.git", branch = "main", features = ["bindings"] }
-uniffi = "0.32"
+uniffi = "0.33"
 
 [[bin]]
 name = "refineid-uniffi-bindgen-kotlin"
