@@ -192,24 +192,25 @@ browser build, not the provider.
 
 Consequence: the in-app browser is the vehicle. Its WebView runs at browser
 level and Credential Manager hands it both requests; the caller is this app
-itself, so the privileged-caller allowlist can name this build alone and no
-third-party browser fingerprint enters the trust list. Registration and
-assertion are therefore implementable and testable in this app without a
-trust decision about anyone else's browser.
+itself, so the trusted-caller allowlist names this build. Registration and
+assertion are therefore implementable and testable in this app, and Chrome for
+Android is named too so the holder's own browser can assert with the card.
 
-Chrome reaches this provider for both requests but cannot use it. Observed on
-2026-12-03 with Chrome 158.0.8127.92 at `https://passkeydemo.refineid.fi/`:
-Chrome's own creation path is Play services' passkey screen for the Google
-Password Manager, and this provider appears only under "Lisää vaihtoehtoja",
-which opens the Android Credential Manager chooser. From there, and directly
-from "Sign in with a passkey", Credential Manager delivered both requests
-(`passkey:asked kind=CREATE` and `kind=GET`) and the platform refused to
-disclose Chrome's origin, because the trusted-caller allowlist names this build
-alone; the ceremony answered `ORIGIN_REFUSED` before touching the card, with no
-PIN prompt. Serving Chrome is a trust decision that has not been taken: it
-would add Chrome's package and signing certificate to that allowlist. Chrome's
-converter itself is no longer the obstacle, as the version boundary above
-shows. Samsung Pass, the phone's other provider, refused the
+Chrome is a trusted caller as of 2026-12-03 (owner decision). The allowlist now
+names this build and Chrome for Android, each pinned to the signing certificates
+of that package as installed. Those certificates are read at runtime, so no
+certificate is shipped and a browser update keeps its trust, and `<queries>`
+names Chrome's package because package visibility otherwise hides the
+certificate from this app. Observed on Chrome 158.0.8127.92 at
+`https://passkeydemo.refineid.fi/`: a sign-in offered by Chrome reaches the
+ceremony (`passkey:caller package=com.android.chrome trusted=true`) and asks the
+holder for PIN 1 on the phone, where the same request previously ended in
+`ORIGIN_REFUSED`. Creation from Chrome is still refused, because Chrome hands
+creation to Play services' passkey screen, whose caller is
+`com.google.android.gms` and which the allowlist does not name; this provider
+appears there only under "Lisää vaihtoehtoja", and creation stays in the in-app
+browser. A caller outside the list is refused with `ORIGIN_REFUSED` before the
+card is touched. Samsung Pass, the phone's other provider, refused the
 same WebView caller ("passkeys cannot be used with this browser") and asked the
 holder for a fingerprint while offering to create a passkey in its own store;
 this provider offered no entry, so nothing was created and no card secret was
@@ -280,6 +281,11 @@ Unsafe control actions and constraints:
   are no records; the identifier is recomputed from the card present now.
 - **UCA-4** A trace or error names a PIN, a digest, or a card value. **CC-4**
   Debug tracing names types and case names only, and release builds carry none.
+- **UCA-5** The provider serves a caller it has not named, and signs over the
+  origin that caller claims. **CC-5** Credential Manager discloses an origin
+  only to a package the provider names with the certificates that package is
+  installed with; this build and Chrome for Android are named, and every other
+  caller is refused before the card is touched.
 
 Small change note: registration and assertion touch no RAPP, no transport, and
 no PIN custody rule; the card's signing and PIN handling are reused as they are.
@@ -289,7 +295,9 @@ no PIN custody rule; the card's signing and PIN handling are reused as they are.
 1. **Probe**: a provider that records whether Credential Manager asked it, with
    the holder selecting RefineID as the passkey provider. Done on 2026-12-02
    (section 5a): the embedded browser reaches this provider for registration
-   and assertion, and Chrome on this device reaches it for assertion only.
+   and assertion, and Chrome reaches it for assertion. Chrome's request is
+   served since 2026-12-03, when the caller was trusted; creation from Chrome
+   still arrives as Play services' call and is refused.
 2. **Registration and assertion** against a test relying party in the in-app
    browser, observed on a physical device with the card, including a wrong PIN
    and a removed card. Starts once the ceremony exists; the vehicle does.

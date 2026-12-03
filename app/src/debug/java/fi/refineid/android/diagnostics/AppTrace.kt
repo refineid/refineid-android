@@ -650,6 +650,14 @@ internal object AppTrace {
         debug("passkey:asked kind=" + kind)
     }
 
+    /** The caller Credential Manager named, and whether this provider serves it. */
+    fun passkeyCaller(
+        packageName: String,
+        trusted: Boolean,
+    ) {
+        debug("passkey:caller package=" + packageName + " trusted=" + trusted)
+    }
+
     /** The client data hash Credential Manager supplied; the response must hash to it. */
     fun passkeyClientDataUnmatched(hash: String) {
         debug("passkey:client-data-hash=" + hash)

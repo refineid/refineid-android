@@ -192,6 +192,11 @@ internal object AppTrace {
 
     fun passkeyAsked(kind: PasskeyRequestKind) = Unit
 
+    fun passkeyCaller(
+        packageName: String,
+        trusted: Boolean,
+    ) = Unit
+
     fun passkeyClientDataUnmatched(hash: String) = Unit
 
     fun passkeySignatureFailed(kind: AuthenticationSignFailure) = Unit

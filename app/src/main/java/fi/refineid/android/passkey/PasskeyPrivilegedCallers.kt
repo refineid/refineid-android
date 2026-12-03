@@ -9,12 +9,18 @@ import org.json.JSONObject
 import java.security.MessageDigest
 
 /**
- * The privileged-caller allowlist this provider trusts: this build alone. A
- * WebView in this app asks Credential Manager on a page's behalf, so the
- * caller is this package with the certificate it is installed with, and no
- * other browser's fingerprint enters the list.
+ * The privileged callers this provider serves: this build, and Chrome for
+ * Android. A browser asks Credential Manager on a page's behalf, and the
+ * platform discloses that page's origin only to a caller the provider names
+ * with its package and signing certificate. The allowlist is therefore built
+ * per caller from the certificate of that package as installed, and the
+ * platform refuses a caller whose signature differs, so no certificate is
+ * shipped and a browser update keeps its trust.
  */
 internal object PasskeyPrivilegedCallers {
+    /** Chrome for Android, the system browser on a stock phone. */
+    private const val CHROME_PACKAGE_NAME = "com.android.chrome"
+
     private const val APPS_KEY = "apps"
     private const val TYPE_KEY = "type"
     private const val TYPE_ANDROID = "android"
@@ -39,20 +45,37 @@ internal object PasskeyPrivilegedCallers {
         context: Context,
         caller: CallingAppInfo,
     ): String? {
-        val fingerprint = signingFingerprint(context) ?: return null
+        if (caller.packageName !in trustedPackages(context.packageName)) {
+            return null
+        }
+        val fingerprints = signingFingerprints(context, caller.packageName)
+        if (fingerprints.isEmpty()) {
+            return null
+        }
         return try {
-            caller.getOrigin(allowlist(context.packageName, fingerprint))
+            caller.getOrigin(allowlist(caller.packageName, fingerprints))
         } catch (_: IllegalStateException) {
             null
         }
     }
 
-    /** The allowlist JSON naming one package and its signing certificate. */
+    /** The packages this provider serves: its own build and the system browser. */
+    fun trustedPackages(ownPackageName: String): List<String> = listOf(ownPackageName, CHROME_PACKAGE_NAME)
+
+    /** The allowlist JSON naming one package and every certificate it is installed with. */
     fun allowlist(
         packageName: String,
-        fingerprint: String,
-    ): String =
-        JSONObject()
+        fingerprints: List<String>,
+    ): String {
+        val signatures = JSONArray()
+        fingerprints.forEach { fingerprint ->
+            signatures.put(
+                JSONObject()
+                    .put(BUILD_KEY, BUILD_RELEASE)
+                    .put(FINGERPRINT_KEY, fingerprint),
+            )
+        }
+        return JSONObject()
             .put(
                 APPS_KEY,
                 JSONArray().put(
@@ -62,17 +85,11 @@ internal object PasskeyPrivilegedCallers {
                             INFO_KEY,
                             JSONObject()
                                 .put(PACKAGE_NAME_KEY, packageName)
-                                .put(
-                                    SIGNATURES_KEY,
-                                    JSONArray().put(
-                                        JSONObject()
-                                            .put(BUILD_KEY, BUILD_RELEASE)
-                                            .put(FINGERPRINT_KEY, fingerprint),
-                                    ),
-                                ),
+                                .put(SIGNATURES_KEY, signatures),
                         ),
                 ),
             ).toString()
+    }
 
     /** A certificate digest in the colon-separated upper-case form the API expects. */
     fun fingerprintOf(certificate: ByteArray): String =
@@ -83,21 +100,27 @@ internal object PasskeyPrivilegedCallers {
                 (byte.toInt() and UNSIGNED_BYTE_MASK).toString(HEX_RADIX).uppercase().padStart(HEX_WIDTH, '0')
             }
 
-    private fun signingFingerprint(context: Context): String? =
+    /**
+     * Every certificate the named package is installed with, or an empty list when
+     * it is absent. The platform compares against the signer the calling app was
+     * installed with, which for a rotated key is the current signer and for a
+     * multi-signed app is every signer, so both are named.
+     */
+    private fun signingFingerprints(
+        context: Context,
+        packageName: String,
+    ): List<String> =
         try {
             val info =
                 context.packageManager.getPackageInfo(
-                    context.packageName,
+                    packageName,
                     PackageManager.GET_SIGNING_CERTIFICATES,
                 )
-            val signingInfo = info.signingInfo ?: return null
-            if (signingInfo.hasMultipleSigners()) {
-                return null
-            }
-            signingInfo.apkContentsSigners.firstOrNull()?.let { certificate ->
-                fingerprintOf(certificate.toByteArray())
-            }
+            val signingInfo = info.signingInfo ?: return emptyList()
+            (signingInfo.apkContentsSigners.asList() + signingInfo.signingCertificateHistory.asList())
+                .map { certificate -> fingerprintOf(certificate.toByteArray()) }
+                .distinct()
         } catch (_: PackageManager.NameNotFoundException) {
-            null
+            emptyList()
         }
 }

@@ -31,6 +31,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
+    <!-- The passkey provider pins the system browser's signing certificate, and
+         package visibility has to name the package to read it (ADR 0051). -->
+    <queries>
+        <package android:name="com.android.chrome" />
+    </queries>
+
     <application
         android:name=".RefineIdApplication"
         android:allowBackup="false"
