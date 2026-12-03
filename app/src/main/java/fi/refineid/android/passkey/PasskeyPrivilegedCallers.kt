@@ -30,14 +30,22 @@ internal object PasskeyPrivilegedCallers {
     private const val FINGERPRINT_SEPARATOR = ":"
     private const val UNSIGNED_BYTE_MASK = 0xFF
 
-    /** The origin a privileged caller reports, or null when this build does not trust it. */
+    /**
+     * The origin a privileged caller reports, or null when this build does not
+     * trust it: the platform refuses the origin of a caller the allowlist does
+     * not name by throwing, which is a refusal to serve, not a failure to handle.
+     */
     fun origin(
         context: Context,
         caller: CallingAppInfo,
-    ): String? =
-        signingFingerprint(context)?.let { fingerprint ->
+    ): String? {
+        val fingerprint = signingFingerprint(context) ?: return null
+        return try {
             caller.getOrigin(allowlist(context.packageName, fingerprint))
+        } catch (_: IllegalStateException) {
+            null
         }
+    }
 
     /** The allowlist JSON naming one package and its signing certificate. */
     fun allowlist(

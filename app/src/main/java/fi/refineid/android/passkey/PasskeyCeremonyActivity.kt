@@ -69,6 +69,11 @@ internal class PasskeyCeremonyActivity : Activity() {
                 null
             }
         origin = resolveOrigin(createRequest, getRequest)
+        if (origin == null) {
+            AppTrace.passkeyStep(PasskeyCeremonyStep.ORIGIN_REFUSED)
+            finish()
+            return
+        }
         val requestJson =
             when {
                 createRequest != null -> {
