@@ -203,7 +203,7 @@ certificate is shipped and a browser update keeps its trust, and `<queries>`
 names Chrome's package because package visibility otherwise hides the
 certificate from this app. Observed on Chrome 158.0.8127.92 at
 `https://passkeydemo.refineid.fi/`: a sign-in offered by Chrome reaches the
-ceremony (`passkey:caller package=com.android.chrome trusted=true`) and asks the
+ceremony (`passkey:caller trusted=true`) and asks the
 holder for PIN 1 on the phone, where the same request previously ended in
 `ORIGIN_REFUSED`. Creation from Chrome is still refused, because Chrome hands
 creation to Play services' passkey screen, whose caller is

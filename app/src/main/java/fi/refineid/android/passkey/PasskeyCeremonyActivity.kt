@@ -164,7 +164,7 @@ internal class PasskeyCeremonyActivity : Activity() {
     ): PasskeyOrigin? {
         val caller = createRequest?.callingAppInfo ?: getRequest?.callingAppInfo ?: return null
         val declared = PasskeyPrivilegedCallers.origin(this, caller)
-        AppTrace.passkeyCaller(caller.packageName, declared != null)
+        AppTrace.passkeyCallerTrusted(declared != null)
         if (declared == null) return null
         declaredOriginText = declared
         callerPackage = caller.packageName
