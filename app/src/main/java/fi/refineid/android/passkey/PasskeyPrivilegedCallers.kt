@@ -117,8 +117,9 @@ internal object PasskeyPrivilegedCallers {
                     PackageManager.GET_SIGNING_CERTIFICATES,
                 )
             val signingInfo = info.signingInfo ?: return emptyList()
+            val current = signingInfo.apkContentsSigners?.asList() ?: emptyList()
             val history = signingInfo.signingCertificateHistory?.asList() ?: emptyList()
-            (signingInfo.apkContentsSigners.asList() + history)
+            (current + history)
                 .map { certificate -> fingerprintOf(certificate.toByteArray()) }
                 .distinct()
         } catch (_: PackageManager.NameNotFoundException) {

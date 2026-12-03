@@ -42,6 +42,15 @@ internal class PasskeyClientData private constructor(
         private const val SCHEME_SEPARATOR = "://"
         private const val CROSS_ORIGIN_FALSE = "false"
         private const val CROSS_ORIGIN_MEMBER = ",\"" + CROSS_ORIGIN_KEY + "\":" + CROSS_ORIGIN_FALSE
+
+        /**
+         * The member Chromium appends to a share of the client data it hashes, to
+         * discourage callers from comparing the serialization against a template.
+         * It is a fixed string, so the serialization that carries it is rebuilt as
+         * one of the candidates.
+         */
+        internal const val CHROMIUM_EXTRA_KEYS_MEMBER =
+            ",\"other_keys_can_be_added_here\":\"do not compare clientDataJSON against a template. See https://goo.gl/yabPex\""
         private const val HTTPS_PREFIX = "https://"
         private const val HTTP_PREFIX = "http://"
         private const val EQUALS_SIGN = '='
@@ -92,10 +101,10 @@ internal class PasskeyClientData private constructor(
                     character == EQUALS_SIGN || character == HYPHEN || character == UNDERSCORE
             }
 
-        /** An origin is a web address without a quote or a space, so it fits a JSON member as it stands. */
+        /** An origin is a web address with no quote, space or control character to escape. */
         private fun String.isOriginShaped(): Boolean =
             (startsWith(HTTPS_PREFIX) || startsWith(HTTP_PREFIX)) &&
-                none { character -> character in FORBIDDEN_ORIGIN_CHARACTERS }
+                none { character -> character in FORBIDDEN_ORIGIN_CHARACTERS || character.code < ' '.code }
 
         /**
          * The serializations the platform is known to assemble, most complete
@@ -108,21 +117,35 @@ internal class PasskeyClientData private constructor(
             origin: String,
             callerPackage: String?,
         ): List<String> {
-            val packages = callerPackage?.let { "," + member(PACKAGE_KEY, it) }
-            val optional = listOfNotNull(CROSS_ORIGIN_MEMBER, packages)
+            val packages = callerPackage?.takeIf { it.isPackageShaped() }?.let { "," + member(PACKAGE_KEY, it) }
+            val optional = listOfNotNull(CROSS_ORIGIN_MEMBER, packages, CHROMIUM_EXTRA_KEYS_MEMBER)
             val heads = origins(origin).map { head(it, kind, challenge) }
             return buildList {
                 for (head in heads) {
-                    add(json(head))
-                    optional.forEach { add(json(head + it)) }
-                    optional.forEach { first ->
-                        optional.forEach { second ->
-                            if (first !== second) add(json(head + first + second))
-                        }
+                    orderings(optional).forEach { members ->
+                        add(json(head + members.joinToString(separator = "")))
                     }
                 }
             }.distinct()
         }
+
+        /** Every ordering of every subset, because the hash covers the members as written. */
+        private fun orderings(members: List<String>): List<List<String>> {
+            val orderings = mutableListOf(emptyList<String>())
+            members.forEachIndexed { index, member ->
+                val rest = members.filterIndexed { other, _ -> other != index }
+                orderings(rest).forEach { tail -> orderings.add(listOf(member) + tail) }
+            }
+            return orderings
+        }
+
+        /** A caller's package name is dotted identifiers, so it fits a JSON member as it stands. */
+        private fun String.isPackageShaped(): Boolean =
+            isNotEmpty() &&
+                all { character ->
+                    character in 'a'..'z' || character in 'A'..'Z' || character in '0'..'9' ||
+                        character == '.' || character == '_'
+                }
 
         /**
          * The declared origin and its canonical forms: the platform hashes the

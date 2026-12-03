@@ -135,6 +135,15 @@ class PasskeyRequestOptionsTest {
     }
 
     @Test
+    fun `a member of the wrong JSON type is refused instead of coerced`() {
+        val booleanUserId =
+            """{"rp":{"id":"example.test"},"user":{"id":true},"challenge":"$CHALLENGE",""" +
+                """"pubKeyCredParams":[{"type":"public-key","alg":${PasskeyAlgorithm.ES384.coseId}}]}"""
+        assertNull(PasskeyRequestOptions.assertion("""{"rpId":1234,"challenge":"$CHALLENGE"}""", origin))
+        assertNull(PasskeyRequestOptions.creation(booleanUserId, origin))
+    }
+
+    @Test
     fun `malformed options are refused`() {
         assertNull(PasskeyRequestOptions.creation("{", origin))
         assertNull(PasskeyRequestOptions.assertion("""{"rpId":"other.test"}""", origin))

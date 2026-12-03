@@ -47,6 +47,14 @@ class PasskeyOriginTest {
     }
 
     @Test
+    fun `a host with an empty label or a port out of range is refused`() {
+        assertNull(PasskeyOrigin.of("https://.example.test"))
+        assertNull(PasskeyOrigin.of("https://example..test"))
+        assertNull(PasskeyOrigin.of("https://example.test:0"))
+        assertNull(PasskeyOrigin.of("https://example.test:65536"))
+    }
+
+    @Test
     fun `a value that is not a web origin is refused`() {
         assertNull(PasskeyOrigin.of(null))
         assertNull(PasskeyOrigin.of(""))

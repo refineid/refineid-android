@@ -53,6 +53,9 @@ internal object PasskeyRequestOptions {
     private const val RELYING_PARTY_IDENTIFIER_KEY = "rpId"
     private const val NO_ALGORITHM = Int.MIN_VALUE
 
+    /** WebAuthn caps the account handle at 64 bytes. */
+    private const val MAXIMUM_USER_ID_LENGTH = 64
+
     /** A create request, or null when its options name no site or no algorithm this card can sign. */
     fun creation(
         json: String,
@@ -62,10 +65,15 @@ internal object PasskeyRequestOptions {
             val root = JSONObject(json)
             val relyingPartyId =
                 relyingPartyId(
-                    root.optJSONObject(RELYING_PARTY_KEY)?.optString(RELYING_PARTY_ID_KEY),
+                    stringValue(root.optJSONObject(RELYING_PARTY_KEY), RELYING_PARTY_ID_KEY),
                     origin,
-                ) ?: return null
-            val userId = decodeBase64Url(root.optJSONObject(USER_KEY)?.optString(USER_ID_KEY)) ?: return null
+                )
+                    ?: return null
+            val userId = decodeBase64Url(stringValue(root.optJSONObject(USER_KEY), USER_ID_KEY)) ?: return null
+            if (userId.size > MAXIMUM_USER_ID_LENGTH) {
+                userId.fill(0)
+                return null
+            }
             val algorithms = algorithms(array(root, PARAMETERS_KEY))
             if (algorithms.isEmpty()) {
                 userId.fill(0)
@@ -89,12 +97,26 @@ internal object PasskeyRequestOptions {
         try {
             val root = JSONObject(json)
             val relyingPartyId =
-                relyingPartyId(root.optString(RELYING_PARTY_IDENTIFIER_KEY), origin) ?: return null
+                relyingPartyId(stringValue(root, RELYING_PARTY_IDENTIFIER_KEY), origin) ?: return null
             val allowed = credentialIds(array(root, ALLOWED_CREDENTIALS_KEY)) ?: return null
             PasskeyAssertionOptions(relyingPartyId, allowed)
         } catch (_: JSONException) {
             null
         }
+
+    /**
+     * A member's value when it is a string. An absent or null member is none; a
+     * number or a boolean is refused, because reading it as text would invent one.
+     */
+    private fun stringValue(
+        member: JSONObject?,
+        key: String,
+    ): String? {
+        if (member == null || !member.has(key) || member.isNull(key)) {
+            return null
+        }
+        return member.opt(key) as? String ?: throw JSONException(key)
+    }
 
     /**
      * The named member as an array. An absent member is no array; a member that is
@@ -129,8 +151,9 @@ internal object PasskeyRequestOptions {
         val offered = LinkedHashSet<PasskeyAlgorithm>()
         for (index in 0 until parameters.length()) {
             val parameter = parameters.optJSONObject(index) ?: continue
-            if (parameter.optString(CREDENTIAL_TYPE_KEY).equals(PUBLIC_KEY_TYPE, ignoreCase = true)) {
-                PasskeyAlgorithm.forCoseId(parameter.optInt(ALGORITHM_KEY, NO_ALGORITHM))?.let(offered::add)
+            if (stringValue(parameter, CREDENTIAL_TYPE_KEY).equals(PUBLIC_KEY_TYPE, ignoreCase = true)) {
+                val algorithm = (parameter.opt(ALGORITHM_KEY) as? Number)?.toInt() ?: NO_ALGORITHM
+                PasskeyAlgorithm.forCoseId(algorithm)?.let(offered::add)
             }
         }
         return offered.toList()
@@ -148,10 +171,10 @@ internal object PasskeyRequestOptions {
         val identifiers = ArrayList<ByteArray>(credentials.length())
         for (index in 0 until credentials.length()) {
             val credential = credentials.optJSONObject(index) ?: return null
-            if (!credential.optString(CREDENTIAL_TYPE_KEY).equals(PUBLIC_KEY_TYPE, ignoreCase = true)) {
+            if (!stringValue(credential, CREDENTIAL_TYPE_KEY).equals(PUBLIC_KEY_TYPE, ignoreCase = true)) {
                 return null
             }
-            identifiers.add(decodeBase64Url(credential.optString(CREDENTIAL_ID_KEY)) ?: return null)
+            identifiers.add(decodeBase64Url(stringValue(credential, CREDENTIAL_ID_KEY)) ?: return null)
         }
         return identifiers
     }

@@ -32,6 +32,8 @@ internal class PasskeyOrigin private constructor(
         private const val DIGIT_SEPARATOR = '0'
         private const val DIGIT_END = '9'
         private const val LABEL_SEPARATOR = '.'
+        private const val MINIMUM_PORT = 1
+        private const val MAXIMUM_PORT = 65535
 
         /**
          * An `https` origin, or `http` on the loopback name, which the platform
@@ -58,9 +60,13 @@ internal class PasskeyOrigin private constructor(
             val portStart = authority.indexOf(PORT_SEPARATOR)
             val host = (if (portStart < 0) authority else authority.substring(0, portStart)).lowercase()
             if (host.isEmpty() || !host.all { character -> character.isHostCharacter() }) return null
+            if (host.split(LABEL_SEPARATOR).any { label -> label.isEmpty() }) return null
             if (portStart >= 0) {
                 val port = authority.substring(portStart + 1)
                 if (port.isEmpty() || !port.all { character -> character in DIGIT_SEPARATOR..DIGIT_END }) {
+                    return null
+                }
+                if (port.toIntOrNull()?.let { number -> number in MINIMUM_PORT..MAXIMUM_PORT } != true) {
                     return null
                 }
             }

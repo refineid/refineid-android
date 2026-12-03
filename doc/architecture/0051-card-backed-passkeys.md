@@ -221,7 +221,11 @@ is a trust-policy change left to the owner.
 A ceremony also refuses rather than answers when the platform's client data hash
 cannot be reproduced from the request: the card signs the hash the platform
 supplied, so client data this provider could not rebuild would be rejected by
-the relying party in any case. A relying party identifier the browser would
+the relying party in any case. The serializations rebuilt are the required
+members, `crossOrigin`, `androidPackageName` and Chromium's fixed
+`other_keys_can_be_added_here` member, in every order: Chromium appends the last
+one to a share of the client data it hashes, so a candidate set that left it out
+would refuse those ceremonies. A relying party identifier the browser would
 reject as a public suffix is not re-checked here; this provider requires it to
 be the origin's host or a domain under it, and the browser that built the
 request enforces the registrable-domain rule.

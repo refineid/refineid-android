@@ -22,6 +22,7 @@ import androidx.credentials.provider.ProviderClearCredentialStateRequest
 import androidx.credentials.provider.PublicKeyCredentialEntry
 import fi.refineid.android.R
 import fi.refineid.android.diagnostics.AppTrace
+import java.util.concurrent.atomic.AtomicInteger
 
 /** What Credential Manager asked of this provider. */
 enum class PasskeyRequestKind {
@@ -99,7 +100,7 @@ class CardPasskeyProviderService : CredentialProviderService() {
                 .setAction(CEREMONY_ACTION_PREFIX + kind.name)
         return PendingIntent.getActivity(
             this,
-            kind.ordinal,
+            ceremonyRequestCodes.incrementAndGet(),
             intent,
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -107,5 +108,11 @@ class CardPasskeyProviderService : CredentialProviderService() {
 
     private companion object {
         const val CEREMONY_ACTION_PREFIX = "fi.refineid.android.PASSKEY_CEREMONY_"
+
+        /**
+         * Every ceremony gets its own pending intent, so a later request can never
+         * update the extras of one Credential Manager has already sent.
+         */
+        val ceremonyRequestCodes = AtomicInteger()
     }
 }

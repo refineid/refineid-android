@@ -67,6 +67,22 @@ class PasskeyClientDataTest {
     }
 
     @Test
+    fun `client data carrying Chromium's extra member is matched`() {
+        val serialized =
+            "{\"type\":\"webauthn.create\",\"challenge\":\"$CHALLENGE\",\"origin\":\"$ORIGIN\"" +
+                PasskeyClientData.CHROMIUM_EXTRA_KEYS_MEMBER + "}"
+        val clientData =
+            PasskeyClientData.of(
+                requestJson(ALGORITHM_ES256),
+                ORIGIN,
+                null,
+                clientData(serialized),
+                PasskeyClientData.Kind.CREATE,
+            )
+        assertEquals(serialized, clientData?.serialized())
+    }
+
+    @Test
     fun `a request without a challenge is refused`() {
         val clientData =
             PasskeyClientData.of(

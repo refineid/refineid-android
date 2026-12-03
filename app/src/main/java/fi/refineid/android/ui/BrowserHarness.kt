@@ -1042,7 +1042,9 @@ private fun Uri.isHttps(): Boolean = scheme.equals(HTTPS_SCHEME, ignoreCase = tr
 private fun Uri.isLoopbackHttp(): Boolean =
     BuildConfig.DEBUG &&
         scheme.equals(LOOPBACK_SCHEME, ignoreCase = true) &&
-        LOOPBACK_HOST.equals(host, ignoreCase = true)
+        LOOPBACK_HOST.equals(host, ignoreCase = true) &&
+        userInfo == null &&
+        !toString().contains(BACKSLASH)
 
 /** Accept holder input as an HTTPS destination, or the loopback name, and refuse anything else. */
 private fun normalizePageUrl(input: String): String? {
@@ -1057,12 +1059,20 @@ private fun normalizePageUrl(input: String): String? {
             HTTPS_SCHEME + SCHEME_SEPARATOR + candidate
         }
     val uri = withScheme.toUri()
-    return withScheme.takeIf { (uri.isHttps() || uri.isLoopbackHttp()) && !uri.host.isNullOrEmpty() }
+    // A backslash is read as a path separator by the renderer and as an ordinary
+    // character here, and user information before an @ names no site.
+    return withScheme.takeIf {
+        (uri.isHttps() || uri.isLoopbackHttp()) &&
+            !uri.host.isNullOrEmpty() &&
+            uri.userInfo == null &&
+            !withScheme.contains(BACKSLASH)
+    }
 }
 
 private const val HTTPS_SCHEME = "https"
 private const val LOOPBACK_SCHEME = "http"
 private const val LOOPBACK_HOST = "localhost"
+private const val BACKSLASH = '\\'
 private const val SCHEME_SEPARATOR = "://"
 private val UNLOCK_DIALOG_PADDING = 24.dp
 private val UNLOCK_DIALOG_SPACING = 14.dp

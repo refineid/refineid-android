@@ -55,6 +55,12 @@ internal class PasskeyCeremonyActivity : Activity() {
     /** One card conversation at a time: a second submit or a held PIN never starts another. */
     private val ceremonyStarted = AtomicBoolean(false)
 
+    /** The holder chose to type a PIN, so waiting for a held one stops at once. */
+    private val holderTypedPin = AtomicBoolean(false)
+
+    /** The digits of the PIN in flight, so a failure on any thread can still wipe them. */
+    private var ceremonyDigits: ByteArray? = null
+
     private var createdOptions: PasskeyCreationOptions? = null
     private var assertedOptions: PasskeyAssertionOptions? = null
     private var clientDataHash: ClientDataHash? = null
@@ -123,6 +129,10 @@ internal class PasskeyCeremonyActivity : Activity() {
         buildScreen()
         if (!parseOptions(requestJson)) {
             AppTrace.passkeyStep(PasskeyCeremonyStep.OPTIONS_REFUSED)
+            // With no options there is no ceremony to run: the field closes and the
+            // card is left alone rather than read for a request that cannot be served.
+            hasReusedHeldPin = true
+            unlock.isEnabled = false
             show(R.string.card_read_failed)
         }
     }
@@ -140,16 +150,11 @@ internal class PasskeyCeremonyActivity : Activity() {
     /** Runs the ceremony on the PIN 1 the app already holds, instead of asking for it again. */
     private fun reuseHeldPin() {
         Thread {
-            // The guard is taken before the card is read, so a held PIN is never
-            // looked for while a typed ceremony already has the card.
-            if (!ceremonyStarted.compareAndSet(false, true)) {
-                return@Thread
-            }
             val service = cardService()
-            val held = awaitHeldPin(service)
-            if (held == null) {
-                // Nothing is held for this card, so the holder's own PIN is the way in.
-                ceremonyStarted.set(false)
+            val held = awaitHeldPin(service) ?: return@Thread
+            // A PIN the holder typed while the card was being waited for wins.
+            if (holderTypedPin.get() || !ceremonyStarted.compareAndSet(false, true)) {
+                held.close()
                 return@Thread
             }
             onMain {
@@ -170,6 +175,9 @@ internal class PasskeyCeremonyActivity : Activity() {
      */
     private fun awaitHeldPin(service: AuthenticationCardService): Pin1Submission? {
         repeat(CARD_WAIT_ATTEMPTS) {
+            if (holderTypedPin.get()) {
+                return null
+            }
             val retention = custody.retention(service)
             if (retention != null) {
                 custody.held(retention)?.let { return it }
@@ -178,6 +186,13 @@ internal class PasskeyCeremonyActivity : Activity() {
             Thread.sleep(CARD_WAIT_INTERVAL_MILLIS)
         }
         return null
+    }
+
+    override fun onDestroy() {
+        ceremonyDigits?.fill(0)
+        ceremonyDigits = null
+        createdOptions?.close()
+        super.onDestroy()
     }
 
     override fun onPause() {
@@ -230,11 +245,14 @@ internal class PasskeyCeremonyActivity : Activity() {
     }
 
     private fun buildScreen() {
+        val padding = (PADDING_DP * resources.displayMetrics.density).toInt()
         val layout =
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(PADDING, PADDING, PADDING, PADDING)
+                setPadding(padding, padding, padding, padding)
                 gravity = Gravity.CENTER_HORIZONTAL
+                // The one line naming the site stays clear of the status bar and cutout.
+                fitsSystemWindows = true
             }
         layout.addView(
             TextView(this).apply {
@@ -277,6 +295,7 @@ internal class PasskeyCeremonyActivity : Activity() {
             return
         }
         val submission = Pin1Submission.from(typed)
+        holderTypedPin.set(true)
         if (!ceremonyStarted.compareAndSet(false, true)) {
             submission.close()
             return
@@ -314,8 +333,10 @@ internal class PasskeyCeremonyActivity : Activity() {
                 submission.close()
                 onMain { finish() }
             }
-        } catch (_: RuntimeException) {
+        } catch (_: Exception) {
             // A card that fails mid-ceremony leaves no PIN behind and no unanswered screen.
+            ceremonyDigits?.fill(0)
+            ceremonyDigits = null
             submission.close()
             AppTrace.passkeyStep(PasskeyCeremonyStep.CARD_READ_FAILED)
             onMain {
@@ -340,6 +361,7 @@ internal class PasskeyCeremonyActivity : Activity() {
     ) {
         val retention = custody.retention(service)
         val digits = submission.copyBytes()
+        ceremonyDigits = digits
         val verification =
             try {
                 service.verifyAuthenticationPin(submission)
@@ -359,6 +381,7 @@ internal class PasskeyCeremonyActivity : Activity() {
             return
         }
         custody.keep(retention, digits)
+        ceremonyDigits = null
         val clientData = clientDataJson
         if (clientData == null) {
             submission.close()
@@ -371,7 +394,7 @@ internal class PasskeyCeremonyActivity : Activity() {
         service.requestAuthenticationCertificate { certificate ->
             try {
                 completeCreation(certificate, options, clientData)
-            } catch (_: RuntimeException) {
+            } catch (_: Exception) {
                 // A certificate or response this ceremony cannot use is reported and
                 // answered with another attempt instead of ending the process.
                 AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_REFUSED)
@@ -425,7 +448,12 @@ internal class PasskeyCeremonyActivity : Activity() {
                 }
             }
         AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
-        handleStore.write(registration.credentialId, options.copyUserId())
+        val userId = options.copyUserId()
+        try {
+            handleStore.write(registration.credentialId, userId)
+        } finally {
+            userId.fill(0)
+        }
         PendingIntentHandler.setCreateCredentialResponse(
             intent,
             CreatePublicKeyCredentialResponse(registration.json),
@@ -454,6 +482,7 @@ internal class PasskeyCeremonyActivity : Activity() {
         }
         val retention = custody.retention(service)
         val digits = submission.copyBytes()
+        ceremonyDigits = digits
         // The card answers for its certificate only inside an unlocked session, so
         // an assertion verifies PIN 1 before it reads the card, as registration does.
         val verification =
@@ -509,6 +538,7 @@ internal class PasskeyCeremonyActivity : Activity() {
                     // The card consumed the PIN only when it signed; a refusal before
                     // that leaves the submission holding it.
                     digits.fill(0)
+                    ceremonyDigits = null
                     submission.close()
                     refusal?.let(AppTrace::passkeyStep)
                     onMain {
@@ -518,6 +548,7 @@ internal class PasskeyCeremonyActivity : Activity() {
                     return@Thread
                 }
                 custody.keep(retention, digits)
+                ceremonyDigits = null
                 AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
                 onMain {
                     PendingIntentHandler.setGetCredentialResponse(
@@ -598,6 +629,7 @@ internal class PasskeyCeremonyActivity : Activity() {
         } else {
             digits.fill(0)
         }
+        ceremonyDigits = null
     }
 
     private fun stepOf(result: Pin1VerificationResult): PasskeyCeremonyStep =
@@ -610,6 +642,7 @@ internal class PasskeyCeremonyActivity : Activity() {
     private fun errorOf(result: Pin1VerificationResult): Int =
         when (result) {
             Pin1VerificationResult.PIN_LOCKED -> R.string.pin1_blocked
+            Pin1VerificationResult.WRONG_PIN -> R.string.pin_refused
             Pin1VerificationResult.CARD_UNAVAILABLE -> R.string.card_not_found
             else -> R.string.card_read_failed
         }
@@ -628,7 +661,7 @@ internal class PasskeyCeremonyActivity : Activity() {
     }
 
     private companion object {
-        const val PADDING = 48
+        const val PADDING_DP = 48
 
         /** How long the ceremony waits for the holder's card before showing the PIN field. */
         const val CARD_WAIT_ATTEMPTS = 25
