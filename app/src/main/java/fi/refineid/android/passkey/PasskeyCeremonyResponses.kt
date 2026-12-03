@@ -21,6 +21,9 @@ internal sealed class PasskeyRegistrationOutcome {
     /** The site offers no algorithm the card's key can sign for, so no credential is made. */
     data object AlgorithmNotOffered : PasskeyRegistrationOutcome()
 
+    /** The site already holds this card's credential and says so: a second enrollment is refused. */
+    data object CredentialExcluded : PasskeyRegistrationOutcome()
+
     /** The card's certificate could not be turned into a public key. */
     data object CardUnreadable : PasskeyRegistrationOutcome()
 }
@@ -45,6 +48,9 @@ internal object PasskeyCeremonyResponses {
             return PasskeyRegistrationOutcome.AlgorithmNotOffered
         }
         val credentialId = PasskeyProtocol.credentialId(spki, options.relyingPartyId)
+        if (options.excludedCredentialIds.any { excluded -> excluded.contentEquals(credentialId) }) {
+            return PasskeyRegistrationOutcome.CredentialExcluded
+        }
         val authenticatorData =
             PasskeyProtocol.attestedAuthenticatorData(options.relyingPartyId, credentialId, coseKey)
         return PasskeyRegistrationOutcome.Registered(
@@ -82,12 +88,22 @@ internal object PasskeyCeremonyResponses {
         if (offered.isNotEmpty() && offered.none { it.contentEquals(credentialId) }) {
             return null
         }
+        val handle = userHandle(credentialId)
+        // A discoverable assertion names no credential, so the account handle is the
+        // only account the relying party can be shown; without one there is nothing
+        // to answer with.
+        if (offered.isEmpty() && (handle == null || handle.isEmpty())) {
+            return null
+        }
         val authenticatorData = PasskeyProtocol.assertionAuthenticatorData(options.relyingPartyId)
         val message = PasskeyProtocol.signatureMessage(authenticatorData, clientDataHash)
         val digest = MessageDigest.getInstance(coseKey.algorithm.signing.digest.jcaName).digest(message)
         val rawSignature = sign(coseKey.algorithm, digest) ?: return null
         val signature =
             try {
+                if (!coseKey.algorithm.acceptsSignatureLength(rawSignature.size)) {
+                    return null
+                }
                 coseKey.algorithm.encodeSignature(rawSignature)
             } finally {
                 rawSignature.fill(0)
@@ -97,7 +113,7 @@ internal object PasskeyCeremonyResponses {
             authenticatorData,
             signature,
             serializedClientData,
-            userHandle(credentialId),
+            handle,
         )
     }
 

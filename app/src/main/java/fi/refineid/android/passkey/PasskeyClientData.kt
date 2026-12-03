@@ -43,16 +43,22 @@ internal class PasskeyClientData private constructor(
         private const val CROSS_ORIGIN_FALSE = "false"
         private const val CROSS_ORIGIN_MEMBER = ",\"" + CROSS_ORIGIN_KEY + "\":" + CROSS_ORIGIN_FALSE
         private const val SHA_256 = "SHA-256"
+        private const val HTTPS_PREFIX = "https://"
+        private const val HTTP_PREFIX = "http://"
+        private const val EQUALS_SIGN = '='
+        private const val HYPHEN = '-'
+        private const val UNDERSCORE = '_'
+        private const val FORBIDDEN_ORIGIN_CHARACTERS = "\"\\ \t\n"
 
         /**
          * The client data for a request, or null when the request names no
-         * challenge or the caller's origin is unknown.
+         * challenge, the caller's origin is unknown, or no serialization this
+         * provider can build is the one the platform hashed.
          *
-         * The platform hashes the client data it assembled, but a browser may
-         * add members of its own to that serialization, so the hash is usable
-         * only as a check: the matching serialization is preferred when one is
-         * found, and the canonical one is returned otherwise. The card signs
-         * the supplied hash either way.
+         * The platform hands over only the hash of the client data it assembled,
+         * so a candidate is returned only when its bytes hash back to that value:
+         * the card signs the platform's hash, and client data that did not
+         * produce it would make the response the relying party rejects.
          */
         fun of(
             requestJson: String,
@@ -67,7 +73,9 @@ internal class PasskeyClientData private constructor(
                 } catch (_: JSONException) {
                     null
                 } ?: return null
+            if (!challenge.isChallengeShaped()) return null
             val declaredOrigin = origin?.takeIf { it.isNotEmpty() } ?: return null
+            if (!declaredOrigin.isOriginShaped()) return null
             for (candidate in candidates(kind, challenge, declaredOrigin, callerPackage)) {
                 val bytes = candidate.toByteArray(Charsets.UTF_8)
                 if (expected.matches(bytes)) {
@@ -75,11 +83,20 @@ internal class PasskeyClientData private constructor(
                 }
                 bytes.fill(0)
             }
-            val origins = origins(declaredOrigin)
-            return PasskeyClientData(
-                json(head(origins.first(), kind, challenge) + CROSS_ORIGIN_MEMBER).toByteArray(Charsets.UTF_8),
-            )
+            return null
         }
+
+        /** A challenge is base64url in the request, and nothing else may reach the serialization. */
+        private fun String.isChallengeShaped(): Boolean =
+            all { character ->
+                character in 'a'..'z' || character in 'A'..'Z' || character in '0'..'9' ||
+                    character == EQUALS_SIGN || character == HYPHEN || character == UNDERSCORE
+            }
+
+        /** An origin is a web address without a quote or a space, so it fits a JSON member as it stands. */
+        private fun String.isOriginShaped(): Boolean =
+            (startsWith(HTTPS_PREFIX) || startsWith(HTTP_PREFIX)) &&
+                none { character -> character in FORBIDDEN_ORIGIN_CHARACTERS }
 
         /**
          * The serializations the platform is known to assemble, most complete

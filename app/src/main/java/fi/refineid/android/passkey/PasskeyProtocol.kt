@@ -4,10 +4,14 @@ package fi.refineid.android.passkey
 import fi.refineid.android.core.AuthenticationSigningAlgorithm
 import fi.refineid.android.core.P384EcdsaSignature
 import java.math.BigInteger
+import java.security.AlgorithmParameters
+import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.interfaces.ECPublicKey
 import java.security.interfaces.RSAPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
 import java.security.spec.X509EncodedKeySpec
 
 // WebAuthn values for the card's single authentication key. Everything in this
@@ -19,6 +23,9 @@ internal const val PASSKEY_CREDENTIAL_ID_LABEL = "RefineID card passkey v1"
 
 /** SHA-256 of the domain label, the card key and the relying party identifier. */
 internal const val PASSKEY_CREDENTIAL_ID_LENGTH_BYTES = 32
+
+/** One SHA-256 digest: the credential identifier and the client data hash are both this long. */
+internal const val PASSKEY_HASH_LENGTH_BYTES = 32
 
 /** Authenticator data prefixes: relying party hash, flags, signature counter. */
 internal const val PASSKEY_RP_ID_HASH_LENGTH_BYTES = 32
@@ -74,6 +81,9 @@ internal const val CBOR_BITS_PER_BYTE = 8
 internal const val PASSKEY_RSA_3072_MODULUS_LENGTH_BYTES = 384
 internal const val PASSKEY_P384_COORDINATE_LENGTH_BYTES = 48
 
+/** The card's P-384 signature, two coordinates wide, as the card hands it over. */
+internal const val PASSKEY_ES384_SIGNATURE_LENGTH_BYTES = PASSKEY_P384_COORDINATE_LENGTH_BYTES * 2
+
 /** A relying party identifier as Credential Manager supplied it. */
 internal class RelyingPartyId private constructor(
     val value: String,
@@ -120,7 +130,7 @@ internal class ClientDataHash private constructor(
 
     companion object {
         fun of(bytes: ByteArray): ClientDataHash? {
-            if (bytes.size != PASSKEY_CREDENTIAL_ID_LENGTH_BYTES) {
+            if (bytes.size != PASSKEY_HASH_LENGTH_BYTES) {
                 return null
             }
             return ClientDataHash(bytes.copyOf())
@@ -170,6 +180,13 @@ internal enum class PasskeyAlgorithm(
         when (this) {
             ES384 -> P384EcdsaSignature.toDer(raw)
             RS256 -> raw.copyOf()
+        }
+
+    /** Whether [length] is the raw signature size this algorithm's key profile produces. */
+    fun acceptsSignatureLength(length: Int): Boolean =
+        when (this) {
+            ES384 -> length == PASSKEY_ES384_SIGNATURE_LENGTH_BYTES
+            RS256 -> length == PASSKEY_RSA_3072_MODULUS_LENGTH_BYTES
         }
 }
 
@@ -246,10 +263,25 @@ internal sealed class PasskeyCosePublicKey {
         }
 
         companion object {
+            private const val EC_ALGORITHM = "EC"
+            private const val P384_CURVE_NAME = "secp384r1"
+
+            /** The named curve the card's P-384 key is on, or null when this runtime does not name it. */
+            private val P384_PARAMETERS: ECParameterSpec? by lazy {
+                try {
+                    val parameters = AlgorithmParameters.getInstance(EC_ALGORITHM)
+                    parameters.init(ECGenParameterSpec(P384_CURVE_NAME))
+                    parameters.getParameterSpec(ECParameterSpec::class.java)
+                } catch (_: GeneralSecurityException) {
+                    null
+                }
+            }
+
             fun of(key: ECPublicKey): Ec? {
-                // Padding to the coordinate width would otherwise make a shorter
-                // curve look like P-384, so the field itself has to be the profile.
-                if (key.params.curve.field.fieldSize != PASSKEY_P384_COORDINATE_LENGTH_BYTES * Byte.SIZE_BITS) {
+                // Padding to the coordinate width would otherwise make another curve of
+                // the same size look like P-384, so the curve itself has to be the profile.
+                val profile = P384_PARAMETERS ?: return null
+                if (key.params.curve != profile.curve || key.params.order != profile.order) {
                     return null
                 }
                 val x = key.w.affineX.toFixedUnsignedBytes(PASSKEY_P384_COORDINATE_LENGTH_BYTES) ?: return null

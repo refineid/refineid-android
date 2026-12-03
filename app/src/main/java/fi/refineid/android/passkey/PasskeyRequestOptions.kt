@@ -11,6 +11,8 @@ internal class PasskeyCreationOptions internal constructor(
     val relyingPartyId: RelyingPartyId,
     private val ownedUserId: ByteArray,
     val algorithms: List<PasskeyAlgorithm>,
+    /** The credentials the site says it already holds, which this card must not enroll again. */
+    val excludedCredentialIds: List<ByteArray>,
 ) : AutoCloseable {
     fun copyUserId(): ByteArray = ownedUserId.copyOf()
 
@@ -48,6 +50,7 @@ internal object PasskeyRequestOptions {
     private const val CREDENTIAL_TYPE_KEY = "type"
     private const val PUBLIC_KEY_TYPE = "public-key"
     private const val ALLOWED_CREDENTIALS_KEY = "allowCredentials"
+    private const val EXCLUDED_CREDENTIALS_KEY = "excludeCredentials"
     private const val CREDENTIAL_ID_KEY = "id"
     private const val RELYING_PARTY_IDENTIFIER_KEY = "rpId"
     private const val NO_ALGORITHM = Int.MIN_VALUE
@@ -70,12 +73,17 @@ internal object PasskeyRequestOptions {
                 userId.fill(0)
                 return null
             }
-            PasskeyCreationOptions(relyingPartyId, userId, algorithms)
+            val excluded = credentialIds(root.optJSONArray(EXCLUDED_CREDENTIALS_KEY))
+            if (excluded == null) {
+                userId.fill(0)
+                return null
+            }
+            PasskeyCreationOptions(relyingPartyId, userId, algorithms, excluded)
         } catch (_: JSONException) {
             null
         }
 
-    /** A get request, or null when its options name no site. */
+    /** A get request, or null when its options name no site or offer a malformed credential list. */
     fun assertion(
         json: String,
         origin: PasskeyOrigin,
@@ -84,10 +92,8 @@ internal object PasskeyRequestOptions {
             val root = JSONObject(json)
             val relyingPartyId =
                 relyingPartyId(root.optString(RELYING_PARTY_IDENTIFIER_KEY), origin) ?: return null
-            PasskeyAssertionOptions(
-                relyingPartyId,
-                credentialIds(root.optJSONArray(ALLOWED_CREDENTIALS_KEY)),
-            )
+            val allowed = credentialIds(root.optJSONArray(ALLOWED_CREDENTIALS_KEY)) ?: return null
+            PasskeyAssertionOptions(relyingPartyId, allowed)
         } catch (_: JSONException) {
             null
         }
@@ -117,15 +123,22 @@ internal object PasskeyRequestOptions {
         return offered.toList()
     }
 
-    /** The credential identifiers a get request allows; empty means any credential for the site. */
-    private fun credentialIds(credentials: JSONArray?): List<ByteArray> {
+    /**
+     * The credential identifiers a request lists, or null when a listed entry is
+     * not a public-key credential with an identifier: a list the provider cannot
+     * read in full is not an empty list, which would allow any credential.
+     */
+    private fun credentialIds(credentials: JSONArray?): List<ByteArray>? {
         if (credentials == null) {
             return emptyList()
         }
         val identifiers = ArrayList<ByteArray>(credentials.length())
         for (index in 0 until credentials.length()) {
-            val credential = credentials.optJSONObject(index) ?: continue
-            decodeBase64Url(credential.optString(CREDENTIAL_ID_KEY))?.let(identifiers::add)
+            val credential = credentials.optJSONObject(index) ?: return null
+            if (!credential.optString(CREDENTIAL_TYPE_KEY).equals(PUBLIC_KEY_TYPE, ignoreCase = true)) {
+                return null
+            }
+            identifiers.add(decodeBase64Url(credential.optString(CREDENTIAL_ID_KEY)) ?: return null)
         }
         return identifiers
     }

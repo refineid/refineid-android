@@ -26,7 +26,12 @@ internal class PasskeyOrigin private constructor(
         private const val SEPARATOR = "."
         private const val PATH_SEPARATOR = '/'
         private const val PORT_SEPARATOR = ':'
+        private const val HYPHEN = '-'
         private const val MAXIMUM_LENGTH = 512
+        private const val USER_INFO_SEPARATOR = '@'
+        private const val DIGIT_SEPARATOR = '0'
+        private const val DIGIT_END = '9'
+        private const val LABEL_SEPARATOR = '.'
 
         /**
          * An `https` origin, or `http` on the loopback name, which the platform
@@ -37,28 +42,32 @@ internal class PasskeyOrigin private constructor(
             if (raw.isNullOrEmpty() || raw.length > MAXIMUM_LENGTH) {
                 return null
             }
-            val authority =
+            val local =
                 when {
-                    raw.startsWith(SECURE_SCHEME) -> {
-                        raw.removePrefix(SECURE_SCHEME)
-                    }
-
-                    raw.startsWith(LOCAL_SCHEME) -> {
-                        val unsecured = raw.removePrefix(LOCAL_SCHEME)
-                        if (!unsecured.startsWith(LOOPBACK_HOST)) return null
-                        unsecured
-                    }
-
-                    else -> {
-                        return null
-                    }
+                    raw.startsWith(SECURE_SCHEME) -> false
+                    raw.startsWith(LOCAL_SCHEME) -> true
+                    else -> return null
                 }
-            val host =
-                authority
+            val authority =
+                raw
+                    .removePrefix(if (local) LOCAL_SCHEME else SECURE_SCHEME)
                     .substringBefore(PATH_SEPARATOR)
-                    .substringBefore(PORT_SEPARATOR)
-                    .lowercase()
-            return if (host.isEmpty()) null else PasskeyOrigin(host)
+            // Whatever sits before an @ is shown by a browser but answered by the
+            // host after it, so an address carrying user information names no site.
+            if (authority.contains(USER_INFO_SEPARATOR)) return null
+            val portStart = authority.indexOf(PORT_SEPARATOR)
+            val host = (if (portStart < 0) authority else authority.substring(0, portStart)).lowercase()
+            if (host.isEmpty() || !host.all { character -> character.isHostCharacter() }) return null
+            if (portStart >= 0 && !authority.substring(portStart + 1).all { it in DIGIT_SEPARATOR..DIGIT_END }) {
+                return null
+            }
+            // Only the loopback name is served without TLS, and only as its whole
+            // host: a longer name that begins with it is another site.
+            if (local && host != LOOPBACK_HOST) return null
+            return PasskeyOrigin(host)
         }
+
+        private fun Char.isHostCharacter(): Boolean =
+            this in 'a'..'z' || this in DIGIT_SEPARATOR..DIGIT_END || this == LABEL_SEPARATOR || this == HYPHEN
     }
 }

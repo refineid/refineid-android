@@ -38,7 +38,7 @@ class PasskeyClientDataTest {
     }
 
     @Test
-    fun `a hash the platform took over another serialization still yields the canonical client data`() {
+    fun `a hash the platform took over no serialization this provider builds is refused`() {
         val clientData =
             PasskeyClientData.of(
                 requestJson(ALGORITHM_ES256),
@@ -47,10 +47,23 @@ class PasskeyClientDataTest {
                 clientData("{\"type\":\"webauthn.get\"}"),
                 PasskeyClientData.Kind.CREATE,
             )
-        assertEquals(
-            "{\"type\":\"webauthn.create\",\"challenge\":\"$CHALLENGE\",\"origin\":\"$ORIGIN\",\"crossOrigin\":false}",
-            clientData?.serialized(),
-        )
+        assertNull(clientData)
+    }
+
+    @Test
+    fun `a challenge that would break the client data is refused`() {
+        val request =
+            "{\"challenge\":\"a\\\"b\",\"user\":{\"id\":\"" + USER +
+                "\"},\"pubKeyCredParams\":[{\"type\":\"public-key\",\"alg\":" + ALGORITHM_ES256 + "}]}"
+        val clientData =
+            PasskeyClientData.of(
+                request,
+                ORIGIN,
+                PACKAGE,
+                clientData(SERIALIZED),
+                PasskeyClientData.Kind.CREATE,
+            )
+        assertNull(clientData)
     }
 
     @Test

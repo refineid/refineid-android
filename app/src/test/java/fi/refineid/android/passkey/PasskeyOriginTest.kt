@@ -29,6 +29,23 @@ class PasskeyOriginTest {
     }
 
     @Test
+    fun `a name that only begins with the loopback name is another site`() {
+        assertNull(PasskeyOrigin.of("http://localhost.example.test"))
+        assertNull(PasskeyOrigin.of("http://localhostevil.test:8099"))
+    }
+
+    @Test
+    fun `an address carrying user information names no site`() {
+        assertNull(PasskeyOrigin.of("https://example.test@evil.test"))
+        assertNull(PasskeyOrigin.of("http://localhost@evil.test"))
+    }
+
+    @Test
+    fun `a port that is not a number is refused`() {
+        assertNull(PasskeyOrigin.of("https://example.test:eighty"))
+    }
+
+    @Test
     fun `a value that is not a web origin is refused`() {
         assertNull(PasskeyOrigin.of(null))
         assertNull(PasskeyOrigin.of(""))

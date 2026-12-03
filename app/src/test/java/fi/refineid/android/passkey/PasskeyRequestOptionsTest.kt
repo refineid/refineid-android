@@ -71,6 +71,47 @@ class PasskeyRequestOptionsTest {
     }
 
     @Test
+    fun `a create request keeps the credentials the site already holds`() {
+        val options =
+            requireNotNull(
+                PasskeyRequestOptions.creation(
+                    createJson(
+                        listOf(PasskeyAlgorithm.ES384.coseId),
+                        excluded = listOf(base64Url(CREDENTIAL)),
+                    ),
+                    origin,
+                ),
+            )
+        try {
+            assertEquals(1, options.excludedCredentialIds.size)
+            assertTrue(options.excludedCredentialIds.single().contentEquals(CREDENTIAL.toByteArray(Charsets.UTF_8)))
+        } finally {
+            options.close()
+        }
+    }
+
+    @Test
+    fun `a create request with an excluded credential it cannot read is refused`() {
+        assertNull(
+            PasskeyRequestOptions.creation(
+                createJson(listOf(PasskeyAlgorithm.ES384.coseId), excluded = listOf("")),
+                origin,
+            ),
+        )
+    }
+
+    @Test
+    fun `a get request with a credential list it cannot read is refused`() {
+        val undecodable = getJson("""{"type":"public-key","id":"%%%"}""")
+        val notAPasskey = getJson("""{"type":"phone","id":"${base64Url(CREDENTIAL)}"}""")
+        assertNull(PasskeyRequestOptions.assertion(undecodable, origin))
+        assertNull(PasskeyRequestOptions.assertion(notAPasskey, origin))
+    }
+
+    private fun getJson(credential: String): String =
+        """{"rpId":"example.test","allowCredentials":[$credential],"challenge":"$CHALLENGE"}"""
+
+    @Test
     fun `malformed options are refused`() {
         assertNull(PasskeyRequestOptions.creation("{", origin))
         assertNull(PasskeyRequestOptions.assertion("""{"rpId":"other.test"}""", origin))
@@ -79,6 +120,7 @@ class PasskeyRequestOptionsTest {
     private fun createJson(
         algorithms: List<Int>,
         rpId: String = "example.test",
+        excluded: List<String> = emptyList(),
     ): String =
         """{"rp":{"id":"$rpId","name":"Example"},""" +
             """"user":{"id":"${base64Url(USER_HANDLE)}","name":"probe","displayName":"Probe"},""" +
@@ -87,7 +129,18 @@ class PasskeyRequestOptionsTest {
             algorithms.joinToString(separator = ",") { algorithm ->
                 """{"type":"public-key","alg":$algorithm}"""
             } +
-            "]}"
+            "]" +
+            excludedJson(excluded) +
+            "}"
+
+    private fun excludedJson(excluded: List<String>): String =
+        if (excluded.isEmpty()) {
+            ""
+        } else {
+            ""","excludeCredentials":[""" +
+                excluded.joinToString(separator = ",") { id -> """{"type":"public-key","id":"$id"}""" } +
+                "]"
+        }
 
     private fun base64Url(text: String): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray(Charsets.UTF_8))
