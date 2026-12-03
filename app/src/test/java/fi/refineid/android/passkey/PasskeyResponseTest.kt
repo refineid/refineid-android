@@ -27,6 +27,7 @@ class PasskeyResponseTest {
         assertEquals("public-key", json.getString("type"))
         assertEquals(PasskeyResponse.encodeBase64Url(credentialId), json.getString("id"))
         assertEquals(PasskeyResponse.encodeBase64Url(credentialId), json.getString("rawId"))
+        assertEquals("platform", json.getString("authenticatorAttachment"))
         val response = json.getJSONObject("response")
         assertEquals(
             PasskeyResponse.encodeBase64Url(attestationObject),
@@ -35,6 +36,7 @@ class PasskeyResponseTest {
         assertEquals(CLIENT_DATA, String(decode(response.getString("clientDataJSON")), Charsets.UTF_8))
         assertTrue(decode(response.getString("authenticatorData")).contentEquals(AUTHENTICATOR_DATA))
         assertEquals(COSE_ALGORITHM_ES384, response.getInt("publicKeyAlgorithm"))
+        assertEquals("internal", response.getJSONArray("transports").getString(0))
     }
 
     @Test

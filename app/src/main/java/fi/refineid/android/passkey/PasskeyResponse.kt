@@ -25,6 +25,11 @@ internal object PasskeyResponse {
     private const val USER_HANDLE_KEY = "userHandle"
     private const val CLIENT_EXTENSION_RESULTS_KEY = "clientExtensionResults"
     private const val TRANSPORTS_KEY = "transports"
+
+    /** The attachment the credential has: the card travels with the phone. */
+    private const val AUTHENTICATOR_ATTACHMENT_PLATFORM = "platform"
+
+    /** The transport the relying party is told about: the phone's own credential store. */
     private const val TRANSPORT_INTERNAL = "internal"
 
     /** A `none`-attestation registration response for the derived credential identifier. */
@@ -37,7 +42,7 @@ internal object PasskeyResponse {
         serializedClientData: String,
     ): String =
         credential(credentialId)
-            .put(AUTHENTICATOR_ATTACHMENT_KEY, TRANSPORT_INTERNAL)
+            .put(AUTHENTICATOR_ATTACHMENT_KEY, AUTHENTICATOR_ATTACHMENT_PLATFORM)
             .put(
                 RESPONSE_KEY,
                 JSONObject()

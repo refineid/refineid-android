@@ -147,6 +147,26 @@ one page produced `passkey:asked kind=CREATE` and another
 `passkey:asked kind=GET`. The embedded browser reaches this provider for both
 operations.
 
+Observed on 2026-12-03 (same device, Android WebView 157.0.8103.50, in-app
+browser on `https://passkeydemo.refineid.fi/`, debug build installed by
+`Scripts/install-device.sh`):
+
+- Registration reached this provider (`passkey:asked kind=CREATE`), Credential
+  Manager offered the RefineID entry, and the response reached its converter:
+  `Final credential received from:
+  fi.refineid.android/...CardPasskeyProviderService`.
+- The converter is the gate. It rejected `authenticatorAttachment` carried as
+  `internal`; WebAuthn defines that member as `platform` or `cross-platform`,
+  and the provider now sends `platform`.
+- With that corrected the converter advances to `attestationObject` and still
+  refuses it. This WebView's `ParseEcP256CoseKey` accepts only curve P-256, so
+  a P-384 COSE key never becomes a public key, the attested credential data
+  fails to decode, and the converter discards the whole response with
+  `MojoClassFromJSON failed to convert JSON: field missing or invalid:
+  attestationObject`. A P-256 or RSA (RS256) key converts; the FINEID card's
+  P-384 authentication key does not on this WebView version. The assertion
+  path parses no public key and is unaffected.
+
 Consequence: the in-app browser is the vehicle. Its WebView runs at browser
 level and Credential Manager hands it both requests; the caller is this app
 itself, so the privileged-caller allowlist can name this build alone and no
