@@ -365,6 +365,7 @@ internal class PasskeyCeremonyActivity : Activity() {
         service.requestAuthenticationCertificate { certificate ->
             if (certificate == null) {
                 digits.fill(0)
+                submission.close()
                 AppTrace.passkeyStep(PasskeyCeremonyStep.CERTIFICATE_UNAVAILABLE)
                 onMain { show(R.string.card_read_failed) }
                 return@requestAuthenticationCertificate
@@ -372,7 +373,17 @@ internal class PasskeyCeremonyActivity : Activity() {
             // The card's services refuse to sign on the thread this callback runs
             // on, so the assertion is built and signed on its own thread.
             Thread {
-                val (json, refusal) = assertionJson(service, certificate, options, hash, submission)
+                val outcome =
+                    try {
+                        assertionJson(service, certificate, options, hash, submission)
+                    } catch (_: RuntimeException) {
+                        digits.fill(0)
+                        submission.close()
+                        AppTrace.passkeyStep(PasskeyCeremonyStep.CARD_READ_FAILED)
+                        onMain { show(R.string.card_read_failed) }
+                        return@Thread
+                    }
+                val (json, refusal) = outcome
                 if (json == null) {
                     digits.fill(0)
                     refusal?.let(AppTrace::passkeyStep)
