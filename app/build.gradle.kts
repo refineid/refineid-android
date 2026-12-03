@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.w3c.dom.Element
 import java.io.File
 import java.io.StringReader
 import java.nio.charset.StandardCharsets
@@ -9,6 +10,7 @@ import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Properties
 import java.util.zip.ZipFile
+import javax.xml.parsers.DocumentBuilderFactory
 
 val rustDebugJniLibs = layout.buildDirectory.dir("rustJniLibs/debug")
 val rustReleaseJniLibs = layout.buildDirectory.dir("rustJniLibs/release")
@@ -54,20 +56,31 @@ val maximumGooglePlayVersionCode = 2_100_000_000
 // --- Feature gates ---------------------------------------------------------
 //
 // One flag turns a feature on or off, and it reaches the artifact where the
-// platform decides whether the feature exists: a BuildConfig constant every
-// entry point reads, and a manifest placeholder that declares the feature's
+// platform decides whether the feature exists: a BuildConfig constant the
+// entry points read, and a manifest placeholder that declares the feature's
 // components enabled or disabled. A gated-off feature therefore offers nothing
 // to a caller even if its code is reached another way. The defaults follow the
-// Apple product's Config/Features.xcconfig: on in the development
-// configuration, off in the one that ships. A build overrides both with -P.
-val featureIdenticardIdentityAsPasskeyProperty = "featureIdenticardIdentityAsPasskey"
+// Apple product's Config/Features.xcconfig: on in the development build type,
+// off in the one that ships. A build overrides both with -P, naming the gate
+// exactly; a property that looks like a gate but is not one fails the build
+// instead of being ignored the way Gradle ignores an unknown property.
 val featureIdenticardIdentityAsPasskeyConstant = "FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY"
+val featureGatePropertyPrefix = "FEATURE_"
+val unknownFeatureGateProperties =
+    providers
+        .gradlePropertiesPrefixedBy(featureGatePropertyPrefix)
+        .get()
+        .keys
+        .filter { it != featureIdenticardIdentityAsPasskeyConstant }
+require(unknownFeatureGateProperties.isEmpty()) {
+    "unknown feature gate property: " + unknownFeatureGateProperties.joinToString()
+}
 val featureIdenticardIdentityAsPasskeyOverride =
     providers
-        .gradleProperty(featureIdenticardIdentityAsPasskeyProperty)
+        .gradleProperty(featureIdenticardIdentityAsPasskeyConstant)
         .map { value ->
             require(value == "true" || value == "false") {
-                "$featureIdenticardIdentityAsPasskeyProperty must be true or false (got '$value')"
+                "$featureIdenticardIdentityAsPasskeyConstant must be true or false (got '$value')"
             }
             value.toBoolean()
         }
@@ -284,7 +297,7 @@ android {
                 featureIdenticardIdentityAsPasskeyConstant,
                 featureIdenticardIdentityAsPasskeyInDevelopment.toString(),
             )
-            manifestPlaceholders[featureIdenticardIdentityAsPasskeyProperty] =
+            manifestPlaceholders[featureIdenticardIdentityAsPasskeyConstant] =
                 featureIdenticardIdentityAsPasskeyInDevelopment.toString()
         }
         release {
@@ -300,7 +313,7 @@ android {
                 featureIdenticardIdentityAsPasskeyConstant,
                 featureIdenticardIdentityAsPasskeyInRelease.toString(),
             )
-            manifestPlaceholders[featureIdenticardIdentityAsPasskeyProperty] =
+            manifestPlaceholders[featureIdenticardIdentityAsPasskeyConstant] =
                 featureIdenticardIdentityAsPasskeyInRelease.toString()
         }
     }
@@ -976,31 +989,47 @@ val verifyReleaseFeatureGates =
         description = "Require the release manifest to agree with the card-passkey feature gate."
         dependsOn("processReleaseMainManifest")
         inputs.file(releaseMergedManifest)
+        inputs.property("gateEnabled", featureIdenticardIdentityAsPasskeyInRelease)
+        inputs.property("gatedComponents", featureIdenticardIdentityAsPasskeyComponents)
         // Task actions capture these values; the configuration cache forbids
         // reading the script's objects from inside a task.
         val gatedComponents = featureIdenticardIdentityAsPasskeyComponents
         val gateEnabled = featureIdenticardIdentityAsPasskeyInRelease
-        val disabledAttribute = "android:enabled=\"false\""
+        val androidNamespace = "http://schemas.android.com/apk/res/android"
+        val gatedElementNames = listOf("service", "activity")
 
         doLast {
-            val manifest = inputs.files.singleFile.readText()
+            val manifestFactory = DocumentBuilderFactory.newInstance()
+            manifestFactory.isNamespaceAware = true
+            manifestFactory.setFeature(
+                "http://apache.org/xml/features/disallow-doctype-decl",
+                true,
+            )
+            val manifest = manifestFactory.newDocumentBuilder().parse(inputs.files.singleFile)
             gatedComponents.forEach { component ->
-                val name = manifest.indexOf(component)
-                check(name >= 0) {
+                val declarations =
+                    gatedElementNames.flatMap { elementName ->
+                        val nodes = manifest.getElementsByTagName(elementName)
+                        (0 until nodes.length)
+                            .map { index -> nodes.item(index) as Element }
+                            .filter { element ->
+                                element.getAttributeNS(androidNamespace, "name") == component
+                            }
+                    }
+                check(declarations.isNotEmpty()) {
                     "release manifest does not declare $component"
                 }
-                val elementStart = manifest.lastIndexOf("<", name)
-                val elementEnd = manifest.indexOf('>', name)
-                check(elementStart >= 0 && elementEnd > elementStart) {
-                    "release manifest declares $component outside an element"
-                }
-                val declaredDisabled =
-                    disabledAttribute in manifest.substring(elementStart, elementEnd)
-                check(declaredDisabled != gateEnabled) {
-                    if (gateEnabled) {
-                        "$component is gated on but the release manifest disables it"
-                    } else {
-                        "$component is gated off but the release manifest enables it"
+                declarations.forEach { element ->
+                    val enabled = element.getAttributeNS(androidNamespace, "enabled")
+                    check(enabled == "true" || enabled == "false") {
+                        "release manifest does not declare $component enabled or disabled literally"
+                    }
+                    check((enabled == "true") == gateEnabled) {
+                        if (gateEnabled) {
+                            "$component is gated on but the release manifest disables it"
+                        } else {
+                            "$component is gated off but the release manifest enables it"
+                        }
                     }
                 }
             }

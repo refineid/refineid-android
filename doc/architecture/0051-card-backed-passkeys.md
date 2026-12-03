@@ -333,22 +333,29 @@ the one this app already applies.
 ## 10. Feature gate
 
 Card-backed passkeys ship behind `FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY`, set
-in `app/build.gradle.kts`: on in the development configuration, off in the
-release one, and overridden for a build with
-`-PfeatureIdenticardIdentityAsPasskey=true` (or `false`). The flag produces a
-`BuildConfig` constant that every entry point reads and a manifest placeholder
-that declares the provider and the ceremony `android:enabled="false"` in a
-build without it. Off, Credential Manager sees no provider and no entry, a
-reached ceremony closes without reading a request, and the card is never
-contacted.
+in `app/build.gradle.kts`: on in the `debug` build type, off in `release`, and
+overridden for a build with `-PFEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY=true` (or
+`false`). The flag produces a `BuildConfig` constant that the provider's create
+and get callbacks and the ceremony read, and a manifest placeholder that
+declares the provider and the ceremony `android:enabled="false"` in a build
+without it. Off, Credential Manager sees no provider and no entry, a reached
+ceremony closes without reading a request, the provider answers with no entry,
+and the card is never contacted. The clear-state callback stores nothing to
+clear, so it answers the same in either build. A property starting `FEATURE_`
+that is not this gate fails configuration, so a misspelt override cannot fall
+back to the default in silence.
 
 This is a declaration and entry-point gate, not a compile-out: the passkey
 package remains in the artifact's bytecode and only its declarations and
-entries are closed. `:app:verifyReleaseFeatureGates` fails `check` when the
-release manifest disagrees with the gate. The `<queries>` entry naming Chrome's
-package stays declared in every build, because a manifest placeholder cannot
-remove an element and package visibility has no runtime form; it reveals only
-that this app may read that package's signing certificate.
+entries are closed. `:app:verifyReleaseFeatureGates` parses the merged release
+manifest, finds the `service` and `activity` whose `android:name` is each gated
+component, and fails `check` unless its literal `android:enabled` agrees with
+the gate. The `<queries>` entry naming Chrome's package stays declared in every
+build, because the gate is an attribute on components declared once for both
+build types; omitting the element would need a per-build-type manifest overlay
+that this gate does not add. That entry grants visibility of Chrome's package,
+which this app uses only to read the certificates that package is installed
+with.
 
 ## 11. Non-goals
 

@@ -61,7 +61,7 @@
              a build that does not ship card-backed passkeys (ADR 0051). -->
         <activity
             android:name=".passkey.PasskeyCeremonyActivity"
-            android:enabled="${featureIdenticardIdentityAsPasskey}"
+            android:enabled="${FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY}"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden"
             android:excludeFromRecents="true"
             android:exported="false"
@@ -103,7 +103,7 @@
              FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY gate. -->
         <service
             android:name=".passkey.CardPasskeyProviderService"
-            android:enabled="${featureIdenticardIdentityAsPasskey}"
+            android:enabled="${FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY}"
             android:exported="true"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
