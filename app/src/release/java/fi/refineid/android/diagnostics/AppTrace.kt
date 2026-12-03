@@ -3,6 +3,7 @@ package fi.refineid.android.diagnostics
 import fi.refineid.android.browser.BrowserClientCertificateOutcome
 import fi.refineid.android.browser.BrowserSignatureStatus
 import fi.refineid.android.core.AtrValidation
+import fi.refineid.android.core.AuthenticationSignFailure
 import fi.refineid.android.core.AuthenticationSigningAlgorithm
 import fi.refineid.android.core.AuthenticationSigningInputMode
 import fi.refineid.android.core.CardCaReadAnswer
@@ -192,6 +193,8 @@ internal object AppTrace {
     fun passkeyAsked(kind: PasskeyRequestKind) = Unit
 
     fun passkeyClientDataUnmatched(hash: String) = Unit
+
+    fun passkeySignatureFailed(kind: AuthenticationSignFailure) = Unit
 
     fun passkeyStep(step: PasskeyCeremonyStep) = Unit
 

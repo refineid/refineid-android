@@ -85,7 +85,13 @@ internal object PasskeyCeremonyResponses {
         val authenticatorData = PasskeyProtocol.assertionAuthenticatorData(options.relyingPartyId)
         val message = PasskeyProtocol.signatureMessage(authenticatorData, clientDataHash)
         val digest = MessageDigest.getInstance(coseKey.algorithm.signing.digest.jcaName).digest(message)
-        val signature = sign(coseKey.algorithm, digest) ?: return null
+        val rawSignature = sign(coseKey.algorithm, digest) ?: return null
+        val signature =
+            try {
+                coseKey.algorithm.encodeSignature(rawSignature)
+            } finally {
+                rawSignature.fill(0)
+            }
         return PasskeyResponse.assertion(
             credentialId,
             authenticatorData,

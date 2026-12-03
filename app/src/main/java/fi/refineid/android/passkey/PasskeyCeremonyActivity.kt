@@ -24,6 +24,7 @@ import fi.refineid.android.R
 import fi.refineid.android.RefineIdApplication
 import fi.refineid.android.core.AuthenticationCardService
 import fi.refineid.android.core.AuthenticationSignResult
+import fi.refineid.android.core.NativeAuthenticationCertificate
 import fi.refineid.android.core.Pin1Retention
 import fi.refineid.android.core.Pin1Submission
 import fi.refineid.android.core.Pin1VerificationResult
@@ -350,47 +351,99 @@ internal class PasskeyCeremonyActivity : Activity() {
         }
         val retention = custody.retention(service)
         val digits = submission.copyBytes()
+        // The card answers for its certificate only inside an unlocked session, so
+        // an assertion verifies PIN 1 before it reads the card, as registration does.
+        val verification =
+            service.verifyAuthenticationPin(Pin1Submission.fromOwnedBytes(digits.copyOf()))
+        if (verification.result != Pin1VerificationResult.VERIFIED) {
+            submission.close()
+            custody.reject(digits)
+            AppTrace.passkeyStep(stepOf(verification.result))
+            onMain { show(errorOf(verification.result)) }
+            return
+        }
         service.requestAuthenticationCertificate { certificate ->
-            val json =
-                certificate?.let { held ->
-                    try {
-                        PasskeyCeremonyResponses.assertion(
-                            held,
-                            options,
-                            hash,
-                            clientDataJson ?: return@let null,
-                            handleStore::read,
-                        ) { algorithm, digest ->
-                            when (
-                                val result =
-                                    service.signAuthenticationDigest(
-                                        algorithm.signing,
-                                        submission,
-                                        digest,
-                                    )
-                            ) {
-                                is AuthenticationSignResult.Success -> result.signature.copyBytes()
-                                is AuthenticationSignResult.Failure -> null
-                            }
-                        }
-                    } finally {
-                        held.close()
-                    }
-                }
-            if (json == null) {
+            if (certificate == null) {
                 digits.fill(0)
-                AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_REFUSED)
+                AppTrace.passkeyStep(PasskeyCeremonyStep.CERTIFICATE_UNAVAILABLE)
                 onMain { show(R.string.card_read_failed) }
                 return@requestAuthenticationCertificate
             }
-            custody.keep(retention, digits)
-            AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
-            PendingIntentHandler.setGetCredentialResponse(intent, GetCredentialResponse(PublicKeyCredential(json)))
-            onMain {
-                setResult(RESULT_OK, intent)
-                finish()
-            }
+            // The card's services refuse to sign on the thread this callback runs
+            // on, so the assertion is built and signed on its own thread.
+            Thread {
+                val (json, refusal) = assertionJson(service, certificate, options, hash, submission)
+                if (json == null) {
+                    digits.fill(0)
+                    refusal?.let(AppTrace::passkeyStep)
+                    onMain { show(R.string.card_read_failed) }
+                    return@Thread
+                }
+                custody.keep(retention, digits)
+                AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
+                onMain {
+                    PendingIntentHandler.setGetCredentialResponse(
+                        intent,
+                        GetCredentialResponse(PublicKeyCredential(json)),
+                    )
+                    setResult(RESULT_OK, intent)
+                    finish()
+                }
+            }.start()
         }
+    }
+
+    /** The assertion for [options], or the step that refused it; the card signs here. */
+    private fun assertionJson(
+        service: AuthenticationCardService,
+        certificate: NativeAuthenticationCertificate,
+        options: PasskeyAssertionOptions,
+        hash: ClientDataHash,
+        submission: Pin1Submission,
+    ): Pair<String?, PasskeyCeremonyStep?> {
+        var signatureFailed = false
+        val json =
+            try {
+                clientDataJson?.let { serializedClientData ->
+                    PasskeyCeremonyResponses.assertion(
+                        certificate,
+                        options,
+                        hash,
+                        serializedClientData,
+                        handleStore::read,
+                    ) { algorithm, digest ->
+                        when (
+                            val result =
+                                service.signAuthenticationDigest(
+                                    algorithm.signing,
+                                    submission,
+                                    digest,
+                                )
+                        ) {
+                            is AuthenticationSignResult.Success -> {
+                                result.signature.copyBytes()
+                            }
+
+                            is AuthenticationSignResult.Failure -> {
+                                signatureFailed = true
+                                AppTrace.passkeySignatureFailed(result.kind)
+                                null
+                            }
+                        }
+                    }
+                }
+            } finally {
+                certificate.close()
+            }
+        val refusal =
+            if (json != null) {
+                null
+            } else if (signatureFailed) {
+                PasskeyCeremonyStep.SIGNATURE_REFUSED
+            } else {
+                PasskeyCeremonyStep.CREDENTIAL_REFUSED
+            }
+        return json to refusal
     }
 
     private fun stepOf(result: Pin1VerificationResult): PasskeyCeremonyStep =

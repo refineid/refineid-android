@@ -51,6 +51,7 @@ class PasskeyResponseTest {
                     userHandle = null,
                 ),
             )
+        assertEquals("platform", json.getString("authenticatorAttachment"))
         assertFalse(json.getJSONObject("response").has("userHandle"))
     }
 

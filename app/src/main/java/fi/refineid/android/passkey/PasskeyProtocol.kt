@@ -2,6 +2,7 @@
 package fi.refineid.android.passkey
 
 import fi.refineid.android.core.AuthenticationSigningAlgorithm
+import fi.refineid.android.core.P384EcdsaSignature
 import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.PublicKey
@@ -163,6 +164,13 @@ internal enum class PasskeyAlgorithm(
     companion object {
         fun forCoseId(coseId: Int): PasskeyAlgorithm? = entries.firstOrNull { it.coseId == coseId }
     }
+
+    /** The card's signature as WebAuthn carries it: DER for ECDSA, the card's own bytes for RSA. */
+    fun encodeSignature(raw: ByteArray): ByteArray =
+        when (this) {
+            ES384 -> P384EcdsaSignature.toDer(raw)
+            RS256 -> raw.copyOf()
+        }
 }
 
 /** The public half of the card's authentication key, in COSE form. */

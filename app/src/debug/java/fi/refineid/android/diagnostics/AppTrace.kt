@@ -4,6 +4,7 @@ import android.util.Log
 import fi.refineid.android.browser.BrowserClientCertificateOutcome
 import fi.refineid.android.browser.BrowserSignatureStatus
 import fi.refineid.android.core.AtrValidation
+import fi.refineid.android.core.AuthenticationSignFailure
 import fi.refineid.android.core.AuthenticationSigningAlgorithm
 import fi.refineid.android.core.AuthenticationSigningInputMode
 import fi.refineid.android.core.CardCaReadAnswer
@@ -652,6 +653,11 @@ internal object AppTrace {
     /** The client data hash Credential Manager supplied; the response must hash to it. */
     fun passkeyClientDataUnmatched(hash: String) {
         debug("passkey:client-data-hash=" + hash)
+    }
+
+    /** The result the card's signing left, named by its case alone. */
+    fun passkeySignatureFailed(kind: AuthenticationSignFailure) {
+        debug("passkey:signature-failed kind=" + kind)
     }
 
     /** One ceremony step; a refusing step is written as an error line with its name only. */

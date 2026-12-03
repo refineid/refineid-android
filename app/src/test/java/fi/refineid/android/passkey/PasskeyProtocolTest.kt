@@ -1,5 +1,6 @@
 package fi.refineid.android.passkey
 
+import fi.refineid.android.core.P384EcdsaSignature
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +12,7 @@ import org.junit.Test
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.ECGenParameterSpec
@@ -169,6 +171,25 @@ class PasskeyProtocolTest {
         val message = PasskeyProtocol.signatureMessage(authenticatorData, clientDataHash)
 
         assertArrayEquals(authenticatorData + clientDataHash.copyBytes(), message)
+    }
+
+    @Test
+    fun anEcdsaSignatureIsCarriedInTheDerFormWebAuthnNames() {
+        val generator = KeyPairGenerator.getInstance("EC")
+        generator.initialize(ECGenParameterSpec("secp384r1"))
+        val keyPair = generator.generateKeyPair()
+        val message = "authenticator data with its client data hash".toByteArray(Charsets.UTF_8)
+        val signer = Signature.getInstance("SHA384withECDSA")
+        signer.initSign(keyPair.private)
+        signer.update(message)
+        val raw = P384EcdsaSignature.fromDer(signer.sign())
+
+        val encoded = PasskeyAlgorithm.ES384.encodeSignature(raw)
+
+        val verifier = Signature.getInstance("SHA384withECDSA")
+        verifier.initVerify(keyPair.public)
+        verifier.update(message)
+        assertTrue(verifier.verify(encoded))
     }
 
     @Test

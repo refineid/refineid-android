@@ -70,7 +70,10 @@ internal object PasskeyResponse {
         if (userHandle != null && userHandle.isNotEmpty()) {
             response.put(USER_HANDLE_KEY, encodeBase64Url(userHandle))
         }
-        return credential(credentialId).put(RESPONSE_KEY, response).toString()
+        return credential(credentialId)
+            .put(AUTHENTICATOR_ATTACHMENT_KEY, AUTHENTICATOR_ATTACHMENT_PLATFORM)
+            .put(RESPONSE_KEY, response)
+            .toString()
     }
 
     /** The client data as the response carries it: its bytes, base64url encoded. */
