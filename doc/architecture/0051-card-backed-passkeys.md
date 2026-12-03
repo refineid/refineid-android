@@ -197,9 +197,19 @@ third-party browser fingerprint enters the trust list. Registration and
 assertion are therefore implementable and testable in this app without a
 trust decision about anyone else's browser.
 
-Chrome on this device stays assertion-only: it asks this provider at login and
-never at registration, so a passkey registered here cannot be created from
-Chrome on this phone. Samsung Pass, the phone's other provider, refused the
+Chrome reaches this provider for both requests but cannot use it. Observed on
+2026-12-03 with Chrome 158.0.8127.92 at `https://passkeydemo.refineid.fi/`:
+Chrome's own creation path is Play services' passkey screen for the Google
+Password Manager, and this provider appears only under "Lisää vaihtoehtoja",
+which opens the Android Credential Manager chooser. From there, and directly
+from "Sign in with a passkey", Credential Manager delivered both requests
+(`passkey:asked kind=CREATE` and `kind=GET`) and the platform refused to
+disclose Chrome's origin, because the trusted-caller allowlist names this build
+alone; the ceremony answered `ORIGIN_REFUSED` before touching the card, with no
+PIN prompt. Serving Chrome is a trust decision that has not been taken: it
+would add Chrome's package and signing certificate to that allowlist. Chrome's
+converter itself is no longer the obstacle, as the version boundary above
+shows. Samsung Pass, the phone's other provider, refused the
 same WebView caller ("passkeys cannot be used with this browser") and asked the
 holder for a fingerprint while offering to create a passkey in its own store;
 this provider offered no entry, so nothing was created and no card secret was
