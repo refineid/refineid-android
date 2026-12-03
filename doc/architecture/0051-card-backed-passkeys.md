@@ -1,6 +1,6 @@
 # Architecture Record 0051: Card-backed passkeys (Android)
 
-- **Document Version**: `26.12.2`
+- **Document Version**: `26.12.3`
 - **Normative Status**: Active Project Standard
 - **Applies To**: `RefineID-Android` (credential provider), in-app browser and any app that calls Credential Manager
 - **Owner decision**: 2026-12-02 — the card is the credential; losing or blocking it loses access, as with a hardware security key
@@ -306,6 +306,10 @@ Unsafe control actions and constraints:
   only to a package the provider names with the certificates that package is
   installed with; this build and Chrome for Android are named, and every other
   caller is refused before the card is touched.
+- **UCA-6** A build that does not ship card-backed passkeys still offers the
+  provider or runs a ceremony. **CC-6** The feature gate disables the provider
+  and the ceremony in the manifest, and both refuse before reading a request or
+  touching the card.
 
 Small change note: registration and assertion touch no RAPP and no transport.
 PIN 1 reaches the card as it does for document signing, and the rule that holds
@@ -326,7 +330,27 @@ the one this app already applies.
 3. **Assertion on a second device with the same card**, to prove the derived
    identifier needs nothing from the first phone.
 
-## 10. Non-goals
+## 10. Feature gate
+
+Card-backed passkeys ship behind `FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY`, set
+in `app/build.gradle.kts`: on in the development configuration, off in the
+release one, and overridden for a build with
+`-PfeatureIdenticardIdentityAsPasskey=true` (or `false`). The flag produces a
+`BuildConfig` constant that every entry point reads and a manifest placeholder
+that declares the provider and the ceremony `android:enabled="false"` in a
+build without it. Off, Credential Manager sees no provider and no entry, a
+reached ceremony closes without reading a request, and the card is never
+contacted.
+
+This is a declaration and entry-point gate, not a compile-out: the passkey
+package remains in the artifact's bytecode and only its declarations and
+entries are closed. `:app:verifyReleaseFeatureGates` fails `check` when the
+release manifest disagrees with the gate. The `<queries>` entry naming Chrome's
+package stays declared in every build, because a manifest placeholder cannot
+remove an element and package visibility has no runtime form; it reveals only
+that this app may read that package's signing certificate.
+
+## 11. Non-goals
 
 - Per-site card keys, card-side credential storage, or attestation.
 - Synced or backed-up passkeys.

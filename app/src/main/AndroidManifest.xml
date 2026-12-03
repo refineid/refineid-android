@@ -56,9 +56,12 @@
              platform prefers (design record 0045), so lint's discouraged-API finding
              is accepted here. -->
         <!-- One passkey ceremony: offered by the provider, launched by Credential
-             Manager through its pending intent, so it is not exported. -->
+             Manager through its pending intent, so it is not exported. The
+             FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY gate declares it disabled in
+             a build that does not ship card-backed passkeys (ADR 0051). -->
         <activity
             android:name=".passkey.PasskeyCeremonyActivity"
+            android:enabled="${featureIdenticardIdentityAsPasskey}"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden"
             android:excludeFromRecents="true"
             android:exported="false"
@@ -96,9 +99,11 @@
             android:foregroundServiceType="connectedDevice" />
 
         <!-- Android 14 and later route passkey requests to the provider the holder
-             enables; see design record 0051. -->
+             enables; see design record 0051. Disabled unless the build sets the
+             FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY gate. -->
         <service
             android:name=".passkey.CardPasskeyProviderService"
+            android:enabled="${featureIdenticardIdentityAsPasskey}"
             android:exported="true"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"

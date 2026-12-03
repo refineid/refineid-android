@@ -51,6 +51,36 @@ val versionCodeDayScale = 1_000
 val minimumGooglePlayVersionCode = 1
 val maximumGooglePlayVersionCode = 2_100_000_000
 
+// --- Feature gates ---------------------------------------------------------
+//
+// One flag turns a feature on or off, and it reaches the artifact where the
+// platform decides whether the feature exists: a BuildConfig constant every
+// entry point reads, and a manifest placeholder that declares the feature's
+// components enabled or disabled. A gated-off feature therefore offers nothing
+// to a caller even if its code is reached another way. The defaults follow the
+// Apple product's Config/Features.xcconfig: on in the development
+// configuration, off in the one that ships. A build overrides both with -P.
+val featureIdenticardIdentityAsPasskeyProperty = "featureIdenticardIdentityAsPasskey"
+val featureIdenticardIdentityAsPasskeyConstant = "FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY"
+val featureIdenticardIdentityAsPasskeyOverride =
+    providers
+        .gradleProperty(featureIdenticardIdentityAsPasskeyProperty)
+        .map { value ->
+            require(value == "true" || value == "false") {
+                "$featureIdenticardIdentityAsPasskeyProperty must be true or false (got '$value')"
+            }
+            value.toBoolean()
+        }
+val featureIdenticardIdentityAsPasskeyInDevelopment =
+    featureIdenticardIdentityAsPasskeyOverride.orNull ?: true
+val featureIdenticardIdentityAsPasskeyInRelease =
+    featureIdenticardIdentityAsPasskeyOverride.orNull ?: false
+val featureIdenticardIdentityAsPasskeyComponents =
+    listOf(
+        "fi.refineid.android.passkey.CardPasskeyProviderService",
+        "fi.refineid.android.passkey.PasskeyCeremonyActivity",
+    )
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.detekt)
@@ -249,6 +279,13 @@ android {
             signingConfigs.findByName("release")?.let {
                 signingConfig = it
             }
+            buildConfigField(
+                "boolean",
+                featureIdenticardIdentityAsPasskeyConstant,
+                featureIdenticardIdentityAsPasskeyInDevelopment.toString(),
+            )
+            manifestPlaceholders[featureIdenticardIdentityAsPasskeyProperty] =
+                featureIdenticardIdentityAsPasskeyInDevelopment.toString()
         }
         release {
             isMinifyEnabled = true
@@ -258,6 +295,13 @@ android {
                 "proguard-rules.pro",
             )
             signingConfig = signingConfigs.findByName("release")
+            buildConfigField(
+                "boolean",
+                featureIdenticardIdentityAsPasskeyConstant,
+                featureIdenticardIdentityAsPasskeyInRelease.toString(),
+            )
+            manifestPlaceholders[featureIdenticardIdentityAsPasskeyProperty] =
+                featureIdenticardIdentityAsPasskeyInRelease.toString()
         }
     }
 
@@ -926,6 +970,43 @@ val verifyReleaseNetworkIsolation =
         }
     }
 
+val verifyReleaseFeatureGates =
+    tasks.register("verifyReleaseFeatureGates") {
+        group = "verification"
+        description = "Require the release manifest to agree with the card-passkey feature gate."
+        dependsOn("processReleaseMainManifest")
+        inputs.file(releaseMergedManifest)
+        // Task actions capture these values; the configuration cache forbids
+        // reading the script's objects from inside a task.
+        val gatedComponents = featureIdenticardIdentityAsPasskeyComponents
+        val gateEnabled = featureIdenticardIdentityAsPasskeyInRelease
+        val disabledAttribute = "android:enabled=\"false\""
+
+        doLast {
+            val manifest = inputs.files.singleFile.readText()
+            gatedComponents.forEach { component ->
+                val name = manifest.indexOf(component)
+                check(name >= 0) {
+                    "release manifest does not declare $component"
+                }
+                val elementStart = manifest.lastIndexOf("<", name)
+                val elementEnd = manifest.indexOf('>', name)
+                check(elementStart >= 0 && elementEnd > elementStart) {
+                    "release manifest declares $component outside an element"
+                }
+                val declaredDisabled =
+                    disabledAttribute in manifest.substring(elementStart, elementEnd)
+                check(declaredDisabled != gateEnabled) {
+                    if (gateEnabled) {
+                        "$component is gated on but the release manifest disables it"
+                    } else {
+                        "$component is gated off but the release manifest enables it"
+                    }
+                }
+            }
+        }
+    }
+
 val verifyReleaseAbis =
     tasks.register("verifyReleaseAbis") {
         group = "verification"
@@ -983,7 +1064,13 @@ val verifyReleaseAbis =
     }
 
 tasks.named("check").configure {
-    dependsOn(verifyDebugTraceParameters, verifyReleaseNoLogging, verifyReleaseNetworkIsolation, verifyReleaseAbis)
+    dependsOn(
+        verifyDebugTraceParameters,
+        verifyReleaseNoLogging,
+        verifyReleaseNetworkIsolation,
+        verifyReleaseAbis,
+        verifyReleaseFeatureGates,
+    )
     // Instrumented tests run on a device; check compiles them.
     dependsOn("compileDebugAndroidTestKotlin")
 }

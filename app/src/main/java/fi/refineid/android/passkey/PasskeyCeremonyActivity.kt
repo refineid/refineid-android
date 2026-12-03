@@ -77,6 +77,12 @@ internal class PasskeyCeremonyActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A gated-off build declares this activity disabled; closing here keeps
+        // a ceremony from ever reading a request or touching the card.
+        if (!BuildConfig.FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY) {
+            finish()
+            return
+        }
         if (!BuildConfig.DEBUG) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }

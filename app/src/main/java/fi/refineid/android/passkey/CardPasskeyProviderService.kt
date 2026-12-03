@@ -20,6 +20,7 @@ import androidx.credentials.provider.CreateEntry
 import androidx.credentials.provider.CredentialProviderService
 import androidx.credentials.provider.ProviderClearCredentialStateRequest
 import androidx.credentials.provider.PublicKeyCredentialEntry
+import fi.refineid.android.BuildConfig
 import fi.refineid.android.R
 import fi.refineid.android.diagnostics.AppTrace
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,6 +36,10 @@ enum class PasskeyRequestKind {
  * provider offers one entry and hands the ceremony to
  * [PasskeyCeremonyActivity]; the card's key is the credential and nothing is
  * stored here but the site's account handle.
+ *
+ * With the `FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY` gate off the manifest
+ * declares this service disabled; the guard below closes it again for any
+ * caller that reaches it anyway, so a gated-off build offers no entry at all.
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class CardPasskeyProviderService : CredentialProviderService() {
@@ -43,6 +48,10 @@ class CardPasskeyProviderService : CredentialProviderService() {
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException>,
     ) {
+        if (!BuildConfig.FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY) {
+            callback.onResult(BeginCreateCredentialResponse(emptyList()))
+            return
+        }
         AppTrace.passkeyAsked(PasskeyRequestKind.CREATE)
         val entries =
             if (request.type == PublicKeyCredential.TYPE_PUBLIC_KEY_CREDENTIAL) {
@@ -62,6 +71,10 @@ class CardPasskeyProviderService : CredentialProviderService() {
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException>,
     ) {
+        if (!BuildConfig.FEATURE_IDENTYCARD_IDENTITY_AS_PASSKEY) {
+            callback.onResult(BeginGetCredentialResponse.Builder().build())
+            return
+        }
         AppTrace.passkeyAsked(PasskeyRequestKind.GET)
         val response = BeginGetCredentialResponse.Builder()
         request.beginGetCredentialOptions.forEach { option ->
