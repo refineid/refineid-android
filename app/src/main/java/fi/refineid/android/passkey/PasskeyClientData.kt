@@ -42,13 +42,12 @@ internal class PasskeyClientData private constructor(
         private const val SCHEME_SEPARATOR = "://"
         private const val CROSS_ORIGIN_FALSE = "false"
         private const val CROSS_ORIGIN_MEMBER = ",\"" + CROSS_ORIGIN_KEY + "\":" + CROSS_ORIGIN_FALSE
-        private const val SHA_256 = "SHA-256"
         private const val HTTPS_PREFIX = "https://"
         private const val HTTP_PREFIX = "http://"
         private const val EQUALS_SIGN = '='
         private const val HYPHEN = '-'
         private const val UNDERSCORE = '_'
-        private const val FORBIDDEN_ORIGIN_CHARACTERS = "\"\\ \t\n"
+        private const val FORBIDDEN_ORIGIN_CHARACTERS = "\"\\ \t\n\r"
 
         /**
          * The client data for a request, or null when the request names no
@@ -69,10 +68,10 @@ internal class PasskeyClientData private constructor(
         ): PasskeyClientData? {
             val challenge =
                 try {
-                    JSONObject(requestJson).optString(CHALLENGE_KEY).takeIf { it.isNotEmpty() }
+                    JSONObject(requestJson).opt(CHALLENGE_KEY) as? String
                 } catch (_: JSONException) {
                     null
-                } ?: return null
+                }?.takeIf { it.isNotEmpty() } ?: return null
             if (!challenge.isChallengeShaped()) return null
             val declaredOrigin = origin?.takeIf { it.isNotEmpty() } ?: return null
             if (!declaredOrigin.isOriginShaped()) return null
@@ -162,4 +161,7 @@ internal class PasskeyClientData private constructor(
 
 /** Whether [bytes] are the client data the platform hashed. */
 internal fun ClientDataHash.matches(bytes: ByteArray): Boolean =
-    MessageDigest.getInstance("SHA-256").digest(bytes).contentEquals(copyBytes())
+    MessageDigest.getInstance(CLIENT_DATA_DIGEST).digest(bytes).contentEquals(copyBytes())
+
+/** The digest the platform hashes client data with. */
+private const val CLIENT_DATA_DIGEST = "SHA-256"

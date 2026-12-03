@@ -28,9 +28,7 @@ internal class PasskeyAssertionOptions internal constructor(
     val relyingPartyId: RelyingPartyId,
     val allowedCredentialIds: List<ByteArray>,
 ) {
-    override fun toString(): String =
-        "PasskeyAssertionOptions(rp=" + relyingPartyId.value +
-            ", credentials=" + allowedCredentialIds.size + ")"
+    override fun toString(): String = "PasskeyAssertionOptions(credentials=" + allowedCredentialIds.size + ")"
 }
 
 /**
@@ -68,12 +66,12 @@ internal object PasskeyRequestOptions {
                     origin,
                 ) ?: return null
             val userId = decodeBase64Url(root.optJSONObject(USER_KEY)?.optString(USER_ID_KEY)) ?: return null
-            val algorithms = algorithms(root.optJSONArray(PARAMETERS_KEY))
+            val algorithms = algorithms(array(root, PARAMETERS_KEY))
             if (algorithms.isEmpty()) {
                 userId.fill(0)
                 return null
             }
-            val excluded = credentialIds(root.optJSONArray(EXCLUDED_CREDENTIALS_KEY))
+            val excluded = credentialIds(array(root, EXCLUDED_CREDENTIALS_KEY))
             if (excluded == null) {
                 userId.fill(0)
                 return null
@@ -92,11 +90,26 @@ internal object PasskeyRequestOptions {
             val root = JSONObject(json)
             val relyingPartyId =
                 relyingPartyId(root.optString(RELYING_PARTY_IDENTIFIER_KEY), origin) ?: return null
-            val allowed = credentialIds(root.optJSONArray(ALLOWED_CREDENTIALS_KEY)) ?: return null
+            val allowed = credentialIds(array(root, ALLOWED_CREDENTIALS_KEY)) ?: return null
             PasskeyAssertionOptions(relyingPartyId, allowed)
         } catch (_: JSONException) {
             null
         }
+
+    /**
+     * The named member as an array. An absent member is no array; a member that is
+     * present in another type is refused, because reading it as absent would turn a
+     * malformed list into "any credential".
+     */
+    private fun array(
+        root: JSONObject,
+        key: String,
+    ): JSONArray? {
+        if (!root.has(key) || root.isNull(key)) {
+            return null
+        }
+        return root.optJSONArray(key) ?: throw JSONException(key)
+    }
 
     /** The request's relying party, or the origin's host when it names none. */
     private fun relyingPartyId(

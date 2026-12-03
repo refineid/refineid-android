@@ -17,7 +17,7 @@ internal class PasskeyOrigin private constructor(
 
     override fun hashCode(): Int = host.hashCode()
 
-    override fun toString(): String = "PasskeyOrigin(host=$host)"
+    override fun toString(): String = "PasskeyOrigin"
 
     companion object {
         private const val SECURE_SCHEME = "https://"
@@ -58,8 +58,11 @@ internal class PasskeyOrigin private constructor(
             val portStart = authority.indexOf(PORT_SEPARATOR)
             val host = (if (portStart < 0) authority else authority.substring(0, portStart)).lowercase()
             if (host.isEmpty() || !host.all { character -> character.isHostCharacter() }) return null
-            if (portStart >= 0 && !authority.substring(portStart + 1).all { it in DIGIT_SEPARATOR..DIGIT_END }) {
-                return null
+            if (portStart >= 0) {
+                val port = authority.substring(portStart + 1)
+                if (port.isEmpty() || !port.all { character -> character in DIGIT_SEPARATOR..DIGIT_END }) {
+                    return null
+                }
             }
             // Only the loopback name is served without TLS, and only as its whole
             // host: a longer name that begins with it is another site.

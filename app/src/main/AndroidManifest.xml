@@ -59,6 +59,7 @@
              Manager through its pending intent, so it is not exported. -->
         <activity
             android:name=".passkey.PasskeyCeremonyActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"

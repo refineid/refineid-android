@@ -210,7 +210,23 @@ creation to Play services' passkey screen, whose caller is
 `com.google.android.gms` and which the allowlist does not name; this provider
 appears there only under "Lisää vaihtoehtoja", and creation stays in the in-app
 browser. A caller outside the list is refused with `ORIGIN_REFUSED` before the
-card is touched. Samsung Pass, the phone's other provider, refused the
+card is touched. The certificates are read from the same installed package that claims the caller,
+so the allowlist proves the package still carries its own signer; it does not
+prove the package is the system browser. On stock Android the platform enforces
+who owns `com.android.chrome`, and that is the product's target. On a device
+without the system browser, a package installed under that name would be served
+too. Requiring the caller to be a system application would tighten this, and it
+is a trust-policy change left to the owner.
+
+A ceremony also refuses rather than answers when the platform's client data hash
+cannot be reproduced from the request: the card signs the hash the platform
+supplied, so client data this provider could not rebuild would be rejected by
+the relying party in any case. A relying party identifier the browser would
+reject as a public suffix is not re-checked here; this provider requires it to
+be the origin's host or a domain under it, and the browser that built the
+request enforces the registrable-domain rule.
+
+Samsung Pass, the phone's other provider, refused the
 same WebView caller ("passkeys cannot be used with this browser") and asked the
 holder for a fingerprint while offering to create a passkey in its own store;
 this provider offered no entry, so nothing was created and no card secret was

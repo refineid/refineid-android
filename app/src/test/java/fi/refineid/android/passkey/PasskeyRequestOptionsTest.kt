@@ -112,6 +112,29 @@ class PasskeyRequestOptionsTest {
         """{"rpId":"example.test","allowCredentials":[$credential],"challenge":"$CHALLENGE"}"""
 
     @Test
+    fun `a credential list of the wrong type is refused instead of read as absent`() {
+        assertNull(
+            PasskeyRequestOptions.assertion(
+                """{"rpId":"example.test","allowCredentials":"anything","challenge":"$CHALLENGE"}""",
+                origin,
+            ),
+        )
+    }
+
+    @Test
+    fun `a create request whose excluded list or parameters are of the wrong type is refused`() {
+        val excluded =
+            """{"rp":{"id":"example.test"},"user":{"id":"${base64Url(USER_HANDLE)}"},""" +
+                """"challenge":"$CHALLENGE","excludeCredentials":{},""" +
+                """"pubKeyCredParams":[{"type":"public-key","alg":${PasskeyAlgorithm.ES384.coseId}}]}"""
+        val parameters =
+            """{"rp":{"id":"example.test"},"user":{"id":"${base64Url(USER_HANDLE)}"},""" +
+                """"challenge":"$CHALLENGE","pubKeyCredParams":"es384"}"""
+        assertNull(PasskeyRequestOptions.creation(excluded, origin))
+        assertNull(PasskeyRequestOptions.creation(parameters, origin))
+    }
+
+    @Test
     fun `malformed options are refused`() {
         assertNull(PasskeyRequestOptions.creation("{", origin))
         assertNull(PasskeyRequestOptions.assertion("""{"rpId":"other.test"}""", origin))

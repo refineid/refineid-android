@@ -83,6 +83,29 @@ class PasskeyCeremonyResponsesTest {
     }
 
     @Test
+    fun `a raw signature of the wrong length is refused`() {
+        val card = cardKey()
+        val options =
+            PasskeyAssertionOptions(
+                relyingPartyId = REPLYING_PARTY,
+                allowedCredentialIds = emptyList(),
+            )
+        try {
+            val json =
+                PasskeyCeremonyResponses.assertion(
+                    card.certificate,
+                    options,
+                    clientDataHash(),
+                    CLIENT_DATA,
+                    { USER_HANDLE.toByteArray(Charsets.UTF_8) },
+                ) { _, _ -> ByteArray(SHORT_SIGNATURE_LENGTH) }
+            assertNull(json)
+        } finally {
+            card.certificate.close()
+        }
+    }
+
+    @Test
     fun `a registration whose credential the site already holds is refused`() {
         val card = cardKey()
         try {
@@ -206,5 +229,8 @@ class PasskeyCeremonyResponsesTest {
         private const val NOT_AFTER = "20270101000000Z"
         private const val CLIENT_DATA = "{\"type\":\"webauthn.get\"}"
         private const val USER_HANDLE = "account-handle"
+
+        /** One byte short of the card's P-384 signature. */
+        private const val SHORT_SIGNATURE_LENGTH = 95
     }
 }

@@ -92,7 +92,7 @@ internal class RelyingPartyId private constructor(
 
     override fun hashCode(): Int = value.hashCode()
 
-    override fun toString(): String = "RelyingPartyId($value)"
+    override fun toString(): String = "RelyingPartyId"
 
     companion object {
         private const val MAXIMUM_LENGTH = 253
@@ -223,10 +223,17 @@ internal sealed class PasskeyCosePublicKey {
                 publicKey.publicExponent.toUnsignedBytes().contentEquals(exponent)
 
         companion object {
+            private const val HIGH_BIT_MASK = 0x80
+
             fun of(key: RSAPublicKey): Rsa? {
                 val modulus = key.modulus.toUnsignedBytes()
                 val exponent = key.publicExponent.toUnsignedBytes()
-                if (modulus.size != PASSKEY_RSA_3072_MODULUS_LENGTH_BYTES || exponent.isEmpty()) {
+                // The profile is a 3072-bit modulus. A shorter key that still occupies
+                // the same width is not one the card holds.
+                if (modulus.size != PASSKEY_RSA_3072_MODULUS_LENGTH_BYTES ||
+                    (modulus.first().toInt() and HIGH_BIT_MASK) == 0 ||
+                    exponent.isEmpty()
+                ) {
                     return null
                 }
                 return Rsa(modulus, exponent)
@@ -263,13 +270,13 @@ internal sealed class PasskeyCosePublicKey {
         }
 
         companion object {
-            private const val EC_ALGORITHM = "EC"
+            private const val CURVE_KEY_ALGORITHM = "EC"
             private const val P384_CURVE_NAME = "secp384r1"
 
             /** The named curve the card's P-384 key is on, or null when this runtime does not name it. */
             private val P384_PARAMETERS: ECParameterSpec? by lazy {
                 try {
-                    val parameters = AlgorithmParameters.getInstance(EC_ALGORITHM)
+                    val parameters = AlgorithmParameters.getInstance(CURVE_KEY_ALGORITHM)
                     parameters.init(ECGenParameterSpec(P384_CURVE_NAME))
                     parameters.getParameterSpec(ECParameterSpec::class.java)
                 } catch (_: GeneralSecurityException) {
@@ -281,7 +288,11 @@ internal sealed class PasskeyCosePublicKey {
                 // Padding to the coordinate width would otherwise make another curve of
                 // the same size look like P-384, so the curve itself has to be the profile.
                 val profile = P384_PARAMETERS ?: return null
-                if (key.params.curve != profile.curve || key.params.order != profile.order) {
+                if (key.params.curve != profile.curve ||
+                    key.params.order != profile.order ||
+                    key.params.generator != profile.generator ||
+                    key.params.cofactor != profile.cofactor
+                ) {
                     return null
                 }
                 val x = key.w.affineX.toFixedUnsignedBytes(PASSKEY_P384_COORDINATE_LENGTH_BYTES) ?: return null
@@ -293,10 +304,13 @@ internal sealed class PasskeyCosePublicKey {
 
     companion object {
         /** The COSE key of a card certificate, or null when its key profile is not offered. */
+        private const val RSA_ALGORITHM = "RSA"
+        private const val EC_ALGORITHM = "EC"
+
         fun fromSpki(spki: CardPublicKeySpki): PasskeyCosePublicKey? {
             val raw = spki.copyBytes()
             return try {
-                parse(raw, "RSA") ?: parse(raw, "EC")
+                parse(raw, RSA_ALGORITHM) ?: parse(raw, EC_ALGORITHM)
             } finally {
                 raw.fill(0)
             }
@@ -475,6 +489,7 @@ internal const val PASSKEY_ATTESTATION_FORMAT_NONE = "none"
 
 /** Builds the WebAuthn byte structures the card's key can produce. */
 internal object PasskeyProtocol {
+    private const val SHA_256 = "SHA-256"
     private const val ATTESTATION_FORMAT_KEY = "fmt"
     private const val ATTESTATION_STATEMENT_KEY = "attStmt"
     private const val AUTHENTICATOR_DATA_KEY = "authData"
@@ -484,7 +499,7 @@ internal object PasskeyProtocol {
         spki: CardPublicKeySpki,
         relyingPartyId: RelyingPartyId,
     ): ByteArray {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val digest = java.security.MessageDigest.getInstance(SHA_256)
         digest.update(PASSKEY_CREDENTIAL_ID_LABEL.toByteArray(Charsets.UTF_8))
         val raw = spki.copyBytes()
         try {
@@ -499,7 +514,7 @@ internal object PasskeyProtocol {
     /** `SHA-256(rpId)`, the relying party binding of every authenticator data value. */
     fun relyingPartyIdHash(relyingPartyId: RelyingPartyId): ByteArray =
         java.security.MessageDigest
-            .getInstance("SHA-256")
+            .getInstance(SHA_256)
             .digest(relyingPartyId.value.toByteArray(Charsets.UTF_8))
 
     /**

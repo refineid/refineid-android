@@ -7,8 +7,8 @@ import androidx.core.content.edit
 /**
  * The one value a relying party supplies that a card cannot derive: the
  * account handle it registered. It is kept in this app's private storage,
- * keyed by the derived credential identifier, so any phone with the same card
- * and the same site finds it again after registration.
+ * keyed by the derived credential identifier, so this phone finds it again for
+ * the same card and the same site.
  */
 internal class PasskeyHandleStore(
     context: Context,

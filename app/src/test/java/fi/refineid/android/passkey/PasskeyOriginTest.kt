@@ -43,6 +43,7 @@ class PasskeyOriginTest {
     @Test
     fun `a port that is not a number is refused`() {
         assertNull(PasskeyOrigin.of("https://example.test:eighty"))
+        assertNull(PasskeyOrigin.of("https://example.test:"))
     }
 
     @Test

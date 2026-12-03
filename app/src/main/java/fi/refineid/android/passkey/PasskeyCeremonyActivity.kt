@@ -1,4 +1,8 @@
 // Copyright 2026 Petri Koistinen. Licensed under the Apache License, Version 2.0.
+// A card, a reader or the platform can fail in any way mid-ceremony, and every
+// such failure has to close the PIN and answer the screen, so the catch is broad.
+@file:Suppress("TooGenericExceptionCaught")
+
 package fi.refineid.android.passkey
 
 import android.app.Activity
@@ -136,8 +140,18 @@ internal class PasskeyCeremonyActivity : Activity() {
     /** Runs the ceremony on the PIN 1 the app already holds, instead of asking for it again. */
     private fun reuseHeldPin() {
         Thread {
-            val service = cardService() ?: return@Thread
-            val held = awaitHeldPin(service) ?: return@Thread
+            // The guard is taken before the card is read, so a held PIN is never
+            // looked for while a typed ceremony already has the card.
+            if (!ceremonyStarted.compareAndSet(false, true)) {
+                return@Thread
+            }
+            val service = cardService()
+            val held = awaitHeldPin(service)
+            if (held == null) {
+                // Nothing is held for this card, so the holder's own PIN is the way in.
+                ceremonyStarted.set(false)
+                return@Thread
+            }
             onMain {
                 pinField.text.clear()
                 pinField.visibility = View.GONE
@@ -145,7 +159,7 @@ internal class PasskeyCeremonyActivity : Activity() {
                 message.setText(R.string.card_reading_hold_still)
                 message.visibility = TextView.VISIBLE
             }
-            perform(service, held)
+            performGuarded(service, held)
         }.start()
     }
 
@@ -263,21 +277,19 @@ internal class PasskeyCeremonyActivity : Activity() {
             return
         }
         val submission = Pin1Submission.from(typed)
+        if (!ceremonyStarted.compareAndSet(false, true)) {
+            submission.close()
+            return
+        }
         pinField.text.clear()
         unlock.isEnabled = false
         message.visibility = TextView.GONE
-        val service =
-            cardService() ?: run {
-                submission.close()
-                AppTrace.passkeyStep(PasskeyCeremonyStep.CARD_UNAVAILABLE)
-                show(R.string.card_not_found)
-                return
-            }
-        Thread { perform(service, submission) }.start()
+        val service = cardService()
+        Thread { performGuarded(service, submission) }.start()
     }
 
     /** A card in the USB reader is read as it stands; otherwise the contactless reader serves. */
-    private fun cardService(): AuthenticationCardService? {
+    private fun cardService(): AuthenticationCardService {
         val application = application as RefineIdApplication
         return when {
             application.readerController.snapshot.cardPresence == CardPresence.PRESENT -> application.readerController
@@ -286,14 +298,11 @@ internal class PasskeyCeremonyActivity : Activity() {
         }
     }
 
-    private fun perform(
+    /** Runs the ceremony that already holds the guard. */
+    private fun performGuarded(
         service: AuthenticationCardService,
         submission: Pin1Submission,
     ) {
-        if (!ceremonyStarted.compareAndSet(false, true)) {
-            submission.close()
-            return
-        }
         try {
             val created = createdOptions
             val asserted = assertedOptions
@@ -309,8 +318,19 @@ internal class PasskeyCeremonyActivity : Activity() {
             // A card that fails mid-ceremony leaves no PIN behind and no unanswered screen.
             submission.close()
             AppTrace.passkeyStep(PasskeyCeremonyStep.CARD_READ_FAILED)
-            onMain { show(R.string.card_read_failed) }
+            onMain {
+                show(R.string.card_read_failed)
+                allowRetry()
+            }
         }
+    }
+
+    /** A refusal the holder can answer: the PIN field comes back for another attempt. */
+    private fun allowRetry() {
+        ceremonyStarted.set(false)
+        pinField.visibility = View.VISIBLE
+        unlock.isEnabled = true
+        unlock.visibility = View.VISIBLE
     }
 
     private fun performCreation(
@@ -320,65 +340,101 @@ internal class PasskeyCeremonyActivity : Activity() {
     ) {
         val retention = custody.retention(service)
         val digits = submission.copyBytes()
-        val verification = service.verifyAuthenticationPin(submission)
+        val verification =
+            try {
+                service.verifyAuthenticationPin(submission)
+            } catch (failure: RuntimeException) {
+                digits.fill(0)
+                throw failure
+            }
         if (verification.result != Pin1VerificationResult.VERIFIED) {
             settleRejected(verification.result, digits)
             AppTrace.passkeyStep(stepOf(verification.result))
-            onMain { show(errorOf(verification.result)) }
+            onMain {
+                show(errorOf(verification.result))
+                if (verification.result != Pin1VerificationResult.PIN_LOCKED) {
+                    allowRetry()
+                }
+            }
             return
         }
         custody.keep(retention, digits)
         val clientData = clientDataJson
         if (clientData == null) {
             submission.close()
-            onMain { show(R.string.card_read_failed) }
+            onMain {
+                show(R.string.card_read_failed)
+                allowRetry()
+            }
             return
         }
         service.requestAuthenticationCertificate { certificate ->
-            val outcome =
-                certificate?.let { held ->
-                    try {
-                        PasskeyCeremonyResponses.registration(held, options, clientData)
-                    } finally {
-                        held.close()
-                    }
+            try {
+                completeCreation(certificate, options, clientData)
+            } catch (_: RuntimeException) {
+                // A certificate or response this ceremony cannot use is reported and
+                // answered with another attempt instead of ending the process.
+                AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_REFUSED)
+                onMain {
+                    show(R.string.card_read_failed)
+                    allowRetry()
                 }
-            val registration =
-                when (outcome) {
-                    is PasskeyRegistrationOutcome.Registered -> {
-                        outcome.registration
-                    }
-
-                    PasskeyRegistrationOutcome.AlgorithmNotOffered -> {
-                        AppTrace.passkeyStep(PasskeyCeremonyStep.ALGORITHM_UNSUPPORTED)
-                        onMain { show(R.string.passkey_algorithm_unsupported) }
-                        return@requestAuthenticationCertificate
-                    }
-
-                    PasskeyRegistrationOutcome.CredentialExcluded -> {
-                        AppTrace.passkeyStep(PasskeyCeremonyStep.CREDENTIAL_REFUSED)
-                        onMain { finish() }
-                        return@requestAuthenticationCertificate
-                    }
-
-                    PasskeyRegistrationOutcome.CardUnreadable, null -> {
-                        AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_REFUSED)
-                        onMain { show(R.string.card_read_failed) }
-                        return@requestAuthenticationCertificate
-                    }
-                }
-            AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
-            handleStore.write(registration.credentialId, options.copyUserId())
-            PendingIntentHandler.setCreateCredentialResponse(
-                intent,
-                CreatePublicKeyCredentialResponse(registration.json),
-            )
-            // The platform reads the answer only from a RESULT_OK result; a bare
-            // finish leaves its selector waiting on a request nobody answered.
-            onMain {
-                setResult(RESULT_OK, intent)
-                finish()
             }
+        }
+    }
+
+    /** The response for the certificate the card just read, inside the creation callback. */
+    private fun completeCreation(
+        certificate: NativeAuthenticationCertificate?,
+        options: PasskeyCreationOptions,
+        clientData: String,
+    ) {
+        val outcome =
+            certificate?.let { held ->
+                try {
+                    PasskeyCeremonyResponses.registration(held, options, clientData)
+                } finally {
+                    held.close()
+                }
+            }
+        val registration =
+            when (outcome) {
+                is PasskeyRegistrationOutcome.Registered -> {
+                    outcome.registration
+                }
+
+                PasskeyRegistrationOutcome.AlgorithmNotOffered -> {
+                    AppTrace.passkeyStep(PasskeyCeremonyStep.ALGORITHM_UNSUPPORTED)
+                    onMain { show(R.string.passkey_algorithm_unsupported) }
+                    return
+                }
+
+                PasskeyRegistrationOutcome.CredentialExcluded -> {
+                    AppTrace.passkeyStep(PasskeyCeremonyStep.CREDENTIAL_REFUSED)
+                    onMain { finish() }
+                    return
+                }
+
+                PasskeyRegistrationOutcome.CardUnreadable, null -> {
+                    AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_REFUSED)
+                    onMain {
+                        show(R.string.card_read_failed)
+                        allowRetry()
+                    }
+                    return
+                }
+            }
+        AppTrace.passkeyStep(PasskeyCeremonyStep.RESPONSE_BUILT)
+        handleStore.write(registration.credentialId, options.copyUserId())
+        PendingIntentHandler.setCreateCredentialResponse(
+            intent,
+            CreatePublicKeyCredentialResponse(registration.json),
+        )
+        // The platform reads the answer only from a RESULT_OK result; a bare
+        // finish leaves its selector waiting on a request nobody answered.
+        onMain {
+            setResult(RESULT_OK, intent)
+            finish()
         }
     }
 
@@ -390,7 +446,10 @@ internal class PasskeyCeremonyActivity : Activity() {
         val hash = clientDataHash
         if (hash == null) {
             submission.close()
-            onMain { show(R.string.card_read_failed) }
+            onMain {
+                show(R.string.card_read_failed)
+                allowRetry()
+            }
             return
         }
         val retention = custody.retention(service)
@@ -398,12 +457,24 @@ internal class PasskeyCeremonyActivity : Activity() {
         // The card answers for its certificate only inside an unlocked session, so
         // an assertion verifies PIN 1 before it reads the card, as registration does.
         val verification =
-            service.verifyAuthenticationPin(Pin1Submission.fromOwnedBytes(digits.copyOf()))
+            try {
+                Pin1Submission
+                    .fromOwnedBytes(digits.copyOf())
+                    .use { copy -> service.verifyAuthenticationPin(copy) }
+            } catch (failure: RuntimeException) {
+                digits.fill(0)
+                throw failure
+            }
         if (verification.result != Pin1VerificationResult.VERIFIED) {
             submission.close()
             settleRejected(verification.result, digits)
             AppTrace.passkeyStep(stepOf(verification.result))
-            onMain { show(errorOf(verification.result)) }
+            onMain {
+                show(errorOf(verification.result))
+                if (verification.result != Pin1VerificationResult.PIN_LOCKED) {
+                    allowRetry()
+                }
+            }
             return
         }
         service.requestAuthenticationCertificate { certificate ->
@@ -411,7 +482,10 @@ internal class PasskeyCeremonyActivity : Activity() {
                 digits.fill(0)
                 submission.close()
                 AppTrace.passkeyStep(PasskeyCeremonyStep.CERTIFICATE_UNAVAILABLE)
-                onMain { show(R.string.card_read_failed) }
+                onMain {
+                    show(R.string.card_read_failed)
+                    allowRetry()
+                }
                 return@requestAuthenticationCertificate
             }
             // The card's services refuse to sign on the thread this callback runs
@@ -424,7 +498,10 @@ internal class PasskeyCeremonyActivity : Activity() {
                         digits.fill(0)
                         submission.close()
                         AppTrace.passkeyStep(PasskeyCeremonyStep.CARD_READ_FAILED)
-                        onMain { show(R.string.card_read_failed) }
+                        onMain {
+                            show(R.string.card_read_failed)
+                            allowRetry()
+                        }
                         return@Thread
                     }
                 val (json, refusal) = outcome
@@ -434,7 +511,10 @@ internal class PasskeyCeremonyActivity : Activity() {
                     digits.fill(0)
                     submission.close()
                     refusal?.let(AppTrace::passkeyStep)
-                    onMain { show(R.string.card_read_failed) }
+                    onMain {
+                        show(R.string.card_read_failed)
+                        allowRetry()
+                    }
                     return@Thread
                 }
                 custody.keep(retention, digits)
