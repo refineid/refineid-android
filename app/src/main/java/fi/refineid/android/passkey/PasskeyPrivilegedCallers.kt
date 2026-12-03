@@ -13,8 +13,8 @@ import java.security.MessageDigest
  * Android. A browser asks Credential Manager on a page's behalf, and the
  * platform discloses that page's origin only to a caller the provider names
  * with its package and signing certificate. The allowlist is therefore built
- * per caller from the certificate of that package as installed, and the
- * platform refuses a caller whose signature differs, so no certificate is
+ * per caller from the certificates that package is installed with, which the
+ * platform compares against the signer of the calling app, so no certificate is
  * shipped and a browser update keeps its trust.
  */
 internal object PasskeyPrivilegedCallers {
@@ -117,7 +117,8 @@ internal object PasskeyPrivilegedCallers {
                     PackageManager.GET_SIGNING_CERTIFICATES,
                 )
             val signingInfo = info.signingInfo ?: return emptyList()
-            (signingInfo.apkContentsSigners.asList() + signingInfo.signingCertificateHistory.asList())
+            val history = signingInfo.signingCertificateHistory?.asList() ?: emptyList()
+            (signingInfo.apkContentsSigners.asList() + history)
                 .map { certificate -> fingerprintOf(certificate.toByteArray()) }
                 .distinct()
         } catch (_: PackageManager.NameNotFoundException) {

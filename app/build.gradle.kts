@@ -372,6 +372,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.credentials)
+    // Credential Manager's client needs the Play services provider on Android 13
+    // and earlier; lint's CredentialDependency check requires the artifact for
+    // every app that depends on androidx.credentials.
     implementation(libs.androidx.credentials.play.services.auth)
 
     implementation(libs.okhttp)

@@ -655,11 +655,6 @@ internal object AppTrace {
         debug("passkey:caller trusted=" + trusted)
     }
 
-    /** The client data hash Credential Manager supplied; the response must hash to it. */
-    fun passkeyClientDataUnmatched(hash: String) {
-        debug("passkey:client-data-hash=" + hash)
-    }
-
     /** The result the card's signing left, named by its case alone. */
     fun passkeySignatureFailed(kind: AuthenticationSignFailure) {
         debug("passkey:signature-failed kind=" + kind)

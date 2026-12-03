@@ -194,8 +194,6 @@ internal object AppTrace {
 
     fun passkeyCallerTrusted(trusted: Boolean) = Unit
 
-    fun passkeyClientDataUnmatched(hash: String) = Unit
-
     fun passkeySignatureFailed(kind: AuthenticationSignFailure) = Unit
 
     fun passkeyStep(step: PasskeyCeremonyStep) = Unit

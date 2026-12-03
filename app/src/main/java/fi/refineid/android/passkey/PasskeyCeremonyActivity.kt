@@ -8,6 +8,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -20,6 +21,7 @@ import androidx.credentials.PublicKeyCredential
 import androidx.credentials.provider.PendingIntentHandler
 import androidx.credentials.provider.ProviderCreateCredentialRequest
 import androidx.credentials.provider.ProviderGetCredentialRequest
+import fi.refineid.android.BuildConfig
 import fi.refineid.android.R
 import fi.refineid.android.RefineIdApplication
 import fi.refineid.android.core.AuthenticationCardService
@@ -30,6 +32,7 @@ import fi.refineid.android.core.Pin1Submission
 import fi.refineid.android.core.Pin1VerificationResult
 import fi.refineid.android.diagnostics.AppTrace
 import fi.refineid.android.usb.CardPresence
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * One passkey ceremony: the site Credential Manager named, the card's
@@ -44,6 +47,9 @@ internal class PasskeyCeremonyActivity : Activity() {
     private lateinit var pinField: EditText
     private lateinit var unlock: Button
     private var hasReusedHeldPin = false
+
+    /** One card conversation at a time: a second submit or a held PIN never starts another. */
+    private val ceremonyStarted = AtomicBoolean(false)
 
     private var createdOptions: PasskeyCreationOptions? = null
     private var assertedOptions: PasskeyAssertionOptions? = null
@@ -61,6 +67,13 @@ internal class PasskeyCeremonyActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!BuildConfig.DEBUG) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        window.decorView.importantForAutofill =
+            View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        window.decorView.importantForContentCapture =
+            View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
         val createRequest = PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent)
         val getRequest =
             if (createRequest == null) {
@@ -126,6 +139,7 @@ internal class PasskeyCeremonyActivity : Activity() {
             val service = cardService() ?: return@Thread
             val held = awaitHeldPin(service) ?: return@Thread
             onMain {
+                pinField.text.clear()
                 pinField.visibility = View.GONE
                 unlock.visibility = View.GONE
                 message.setText(R.string.card_reading_hold_still)
@@ -154,6 +168,9 @@ internal class PasskeyCeremonyActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        if (::pinField.isInitialized) {
+            pinField.text.clear()
+        }
         val application = application as RefineIdApplication
         application.nfcReaderController.detach(this)
     }
@@ -219,6 +236,8 @@ internal class PasskeyCeremonyActivity : Activity() {
         pinField =
             EditText(this).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                // PIN 1 is typed here and never offered to an autofill or capture service.
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 layoutParams =
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
@@ -245,6 +264,7 @@ internal class PasskeyCeremonyActivity : Activity() {
         }
         val submission = Pin1Submission.from(typed)
         pinField.text.clear()
+        unlock.isEnabled = false
         message.visibility = TextView.GONE
         val service =
             cardService() ?: run {
@@ -270,15 +290,26 @@ internal class PasskeyCeremonyActivity : Activity() {
         service: AuthenticationCardService,
         submission: Pin1Submission,
     ) {
-        val created = createdOptions
-        val asserted = assertedOptions
-        if (created != null) {
-            performCreation(service, submission, created)
-        } else if (asserted != null) {
-            performAssertion(service, submission, asserted)
-        } else {
+        if (!ceremonyStarted.compareAndSet(false, true)) {
             submission.close()
-            onMain { finish() }
+            return
+        }
+        try {
+            val created = createdOptions
+            val asserted = assertedOptions
+            if (created != null) {
+                performCreation(service, submission, created)
+            } else if (asserted != null) {
+                performAssertion(service, submission, asserted)
+            } else {
+                submission.close()
+                onMain { finish() }
+            }
+        } catch (_: RuntimeException) {
+            // A card that fails mid-ceremony leaves no PIN behind and no unanswered screen.
+            submission.close()
+            AppTrace.passkeyStep(PasskeyCeremonyStep.CARD_READ_FAILED)
+            onMain { show(R.string.card_read_failed) }
         }
     }
 
@@ -291,7 +322,7 @@ internal class PasskeyCeremonyActivity : Activity() {
         val digits = submission.copyBytes()
         val verification = service.verifyAuthenticationPin(submission)
         if (verification.result != Pin1VerificationResult.VERIFIED) {
-            custody.reject(digits)
+            settleRejected(verification.result, digits)
             AppTrace.passkeyStep(stepOf(verification.result))
             onMain { show(errorOf(verification.result)) }
             return
@@ -321,6 +352,12 @@ internal class PasskeyCeremonyActivity : Activity() {
                     PasskeyRegistrationOutcome.AlgorithmNotOffered -> {
                         AppTrace.passkeyStep(PasskeyCeremonyStep.ALGORITHM_UNSUPPORTED)
                         onMain { show(R.string.passkey_algorithm_unsupported) }
+                        return@requestAuthenticationCertificate
+                    }
+
+                    PasskeyRegistrationOutcome.CredentialExcluded -> {
+                        AppTrace.passkeyStep(PasskeyCeremonyStep.CREDENTIAL_REFUSED)
+                        onMain { finish() }
                         return@requestAuthenticationCertificate
                     }
 
@@ -364,7 +401,7 @@ internal class PasskeyCeremonyActivity : Activity() {
             service.verifyAuthenticationPin(Pin1Submission.fromOwnedBytes(digits.copyOf()))
         if (verification.result != Pin1VerificationResult.VERIFIED) {
             submission.close()
-            custody.reject(digits)
+            settleRejected(verification.result, digits)
             AppTrace.passkeyStep(stepOf(verification.result))
             onMain { show(errorOf(verification.result)) }
             return
@@ -392,7 +429,10 @@ internal class PasskeyCeremonyActivity : Activity() {
                     }
                 val (json, refusal) = outcome
                 if (json == null) {
+                    // The card consumed the PIN only when it signed; a refusal before
+                    // that leaves the submission holding it.
                     digits.fill(0)
+                    submission.close()
                     refusal?.let(AppTrace::passkeyStep)
                     onMain { show(R.string.card_read_failed) }
                     return@Thread
@@ -462,6 +502,22 @@ internal class PasskeyCeremonyActivity : Activity() {
                 PasskeyCeremonyStep.CREDENTIAL_REFUSED
             }
         return json to refusal
+    }
+
+    /**
+     * Digits the card rejected are never offered again; digits the card never
+     * answered on are forgotten rather than recorded, which would blame the holder
+     * for a card that left the field.
+     */
+    private fun settleRejected(
+        result: Pin1VerificationResult,
+        digits: ByteArray,
+    ) {
+        if (result == Pin1VerificationResult.WRONG_PIN) {
+            custody.reject(digits)
+        } else {
+            digits.fill(0)
+        }
     }
 
     private fun stepOf(result: Pin1VerificationResult): PasskeyCeremonyStep =

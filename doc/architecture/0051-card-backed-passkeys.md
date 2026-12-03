@@ -184,11 +184,11 @@ response converts as it stands.
 Confirmed on 2026-12-03: the Play Store updated Android System WebView on the
 same device from 157.0.8103.50 to 158.0.8127.46, and the same page, the same
 debug build and an unchanged provider response then created the credential. The
-demo stored algorithm `-35` under the card's derived identifier (the value the
-provider computes, `sL5dTMuh…`) and the page showed "Signed in as Korttipassi
-testi." Registration reads the authentication certificate and needs no PIN;
-the assertion does, and it was exercised separately. The gate is therefore the
-browser build, not the provider.
+demo stored algorithm `-35` under the credential identifier the provider derives
+from the card and the page showed the account it had registered. Registration
+verifies PIN 1 before it reads the authentication certificate, as the assertion
+does, and both were exercised separately. The gate is therefore the browser
+build, not the provider.
 
 Consequence: the in-app browser is the vehicle. Its WebView runs at browser
 level and Credential Manager hands it both requests; the caller is this app
@@ -287,8 +287,10 @@ Unsafe control actions and constraints:
   installed with; this build and Chrome for Android are named, and every other
   caller is refused before the card is touched.
 
-Small change note: registration and assertion touch no RAPP, no transport, and
-no PIN custody rule; the card's signing and PIN handling are reused as they are.
+Small change note: registration and assertion touch no RAPP and no transport.
+PIN 1 reaches the card as it does for document signing, and the rule that holds
+an accepted PIN for the card session, and never offers a rejected one again, is
+the one this app already applies.
 
 ## 9. Verification plan
 

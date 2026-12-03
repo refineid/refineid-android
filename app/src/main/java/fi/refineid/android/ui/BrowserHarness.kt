@@ -58,6 +58,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.net.toUri
+import fi.refineid.android.BuildConfig
 import fi.refineid.android.R
 import fi.refineid.android.browser.BrowserClientCertificateMatcher
 import fi.refineid.android.browser.BrowserClientCertificateOutcome
@@ -1033,9 +1034,15 @@ private fun WebView.configureFullFeaturedBrowser() {
 
 private fun Uri.isHttps(): Boolean = scheme.equals(HTTPS_SCHEME, ignoreCase = true)
 
-/** The loopback name answered by this device, which the platform trusts without TLS. */
+/**
+ * The loopback name answered by this device, which the platform trusts without
+ * TLS. It is reached only in a development build, where a local forward serves
+ * the page; a shipped build loads HTTPS alone.
+ */
 private fun Uri.isLoopbackHttp(): Boolean =
-    scheme.equals(LOOPBACK_SCHEME, ignoreCase = true) && LOOPBACK_HOST.equals(host, ignoreCase = true)
+    BuildConfig.DEBUG &&
+        scheme.equals(LOOPBACK_SCHEME, ignoreCase = true) &&
+        LOOPBACK_HOST.equals(host, ignoreCase = true)
 
 /** Accept holder input as an HTTPS destination, or the loopback name, and refuse anything else. */
 private fun normalizePageUrl(input: String): String? {
