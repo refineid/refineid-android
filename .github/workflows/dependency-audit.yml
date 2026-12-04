@@ -1,6 +1,6 @@
 name: dependency-audit
 
-# Runs after the fact, never on a pull request: it must not slow the
+# Runs against merged code, including after a Dependabot Cargo merge. It must not slow the
 # review of a change. A pinned dependency that gains an advisory is
 # caught here and reported to the maintainer, who is assigned to the
 # issue and so notified by GitHub.
@@ -23,10 +23,15 @@ on:
     branches:
       - main
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
 
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
+  group: dependency-audit
+  queue: max
 
 permissions:
   contents: read
@@ -45,6 +50,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Install cargo-audit
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5

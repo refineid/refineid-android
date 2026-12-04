@@ -1,0 +1,139 @@
+# Copyright 2026 Petri Koistinen. Licensed under the Apache License, Version 2.0.
+name: Dependabot auto-merge
+
+on:
+  workflow_run:
+    workflows: [check]
+    types: [completed]
+    branches: ['dependabot/cargo/**', 'dependabot/gradle/**']
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    concurrency:
+      group: dependabot-automerge
+      queue: max
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    outputs:
+      merge_sha: ${{ steps.merge.outputs.merge_sha }}
+    steps:
+      - name: Squash merge the checked dependency commit
+        id: merge
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          MERGEABILITY_RETRY_SECONDS: '5'
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          PR_HEAD_REF: ${{ github.event.workflow_run.head_branch }}
+          PR_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # Only the repository's check workflow can authorize a merge, and a skipped job cannot.
+          check_workflow_id=$(gh api "repos/$REPO/actions/workflows/check.yml" --jq .id)
+          run_workflow_id=$(jq -er '.workflow_run.workflow_id' "$GITHUB_EVENT_PATH")
+          if [[ "$run_workflow_id" != "$check_workflow_id" ]]; then
+            exit 0
+          fi
+          checked_merge_sha=$(gh api --paginate --slurp \
+            "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" |
+            jq -r '
+              [.[] | .jobs[] | select(.name == "check" and .conclusion == "success")
+                | .steps[] | select(.conclusion == "success")
+                | .name | capture("^Run the full quality floor on (?<sha>[0-9a-f]{40})$").sha]
+              | if length == 1 then .[0] else empty end')
+          if [[ -z "$checked_merge_sha" ]]; then
+            exit 0
+          fi
+
+          # GitHub's test merge commit records both commits that CI tested.
+          checked_base_sha=$(gh api "repos/$REPO/git/commits/$checked_merge_sha" |
+            jq -r --arg head "$PR_HEAD_SHA" '
+              .parents | select(length == 2 and .[1].sha == $head) | .[0].sha')
+          if [[ -z "$checked_base_sha" ]]; then
+            exit 0
+          fi
+
+          pr_number=$(gh api --method GET "repos/$REPO/pulls" -f state=open -f base=main \
+            -f head="$OWNER:$PR_HEAD_REF" |
+            jq -r --arg sha "$PR_HEAD_SHA" --arg repo "$REPO" '
+              map(select(.user.login == "dependabot[bot]" and (.draft | not)
+                and .head.repo.full_name == $repo and .head.sha == $sha))
+              | if length == 1 then .[0].number else empty end')
+          if [[ -z "$pr_number" ]]; then
+            exit 0
+          fi
+
+          # Validate paths using GitHub metadata. This job never consumes PR code or artifacts.
+          commits=$(gh api --paginate --slurp "repos/$REPO/pulls/$pr_number/commits?per_page=100")
+          files=$(gh api --paginate --slurp "repos/$REPO/pulls/$pr_number/files?per_page=100")
+          pr=$(gh api "repos/$REPO/pulls/$pr_number")
+          if jq -e '.mergeable == null' <<< "$pr" > /dev/null; then
+            sleep "$MERGEABILITY_RETRY_SECONDS"
+            pr=$(gh api "repos/$REPO/pulls/$pr_number")
+          fi
+          if ! jq -e --arg head "$PR_HEAD_SHA" '
+            .state == "open" and (.draft | not) and .base.ref == "main" and
+            .head.sha == $head and .mergeable == true
+          ' <<< "$pr" > /dev/null; then
+            echo "::notice::PR is no longer mergeable at the checked revision."
+            exit 0
+          fi
+
+          commit_count=$(jq -er .commits <<< "$pr")
+          file_count=$(jq -er .changed_files <<< "$pr")
+          if ! jq -e --argjson count "$commit_count" '
+            add | length == $count and length > 0 and
+              all(.[]; .author.login == "dependabot[bot]" and
+                (.committer.login == "web-flow" or .committer.login == "dependabot[bot]") and
+                .commit.verification.verified == true)
+          ' <<< "$commits" > /dev/null; then
+            echo "::notice::PR includes commits without a verified Dependabot signature."
+            exit 0
+          fi
+          if ! jq -e --argjson count "$file_count" --arg branch "$PR_HEAD_REF" '
+            add | length == $count and length > 0 and all(.[];
+              .status == "modified" and
+              (.filename | if $branch | startswith("dependabot/cargo/") then
+                test("^native/(refineid-android-core|refineid-rapp-android)/Cargo\\.(toml|lock)$")
+              elif $branch | startswith("dependabot/gradle/") then
+                . == "gradle/libs.versions.toml"
+              else false end))
+          ' <<< "$files" > /dev/null; then
+            echo "::notice::Dependency pull request includes files outside auto-merge scope."
+            exit 0
+          fi
+
+          main_sha=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main_sha" != "$checked_base_sha" ]]; then
+            echo "::notice::Main has moved since CI ran. A fresh check is required."
+            exit 0
+          fi
+
+          merge_sha=$(gh api --method PUT "repos/$REPO/pulls/$pr_number/merge" \
+            -f sha="$PR_HEAD_SHA" -f merge_method=squash |
+            jq -er 'select(.merged) | .sha')
+          printf 'merge_sha=%s\n' "$merge_sha" >> "$GITHUB_OUTPUT"
+
+  audit:
+    needs: merge
+    if: >-
+      needs.merge.outputs.merge_sha != '' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/cargo/')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/dependency-audit.yml
+    with:
+      ref: ${{ needs.merge.outputs.merge_sha }}
