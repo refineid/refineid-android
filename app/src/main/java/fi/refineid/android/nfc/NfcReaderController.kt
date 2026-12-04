@@ -956,6 +956,11 @@ internal class NfcReaderController(
         }
         AppTrace.nfcTagAdopted()
         session.adopt(isoDep)
+        mainHandler.post {
+            if (generation == probeGeneration) {
+                publish(latestSnapshot.copy(tagGeneration = latestSnapshot.tagGeneration + 1))
+            }
+        }
     }
 
     /**
