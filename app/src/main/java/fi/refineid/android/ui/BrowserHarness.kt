@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.view.ViewGroup
 import android.webkit.ClientCertRequest
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
@@ -42,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.net.toUri
+import fi.refineid.android.BuildConfig
 import fi.refineid.android.R
 import fi.refineid.android.browser.BrowserClientCertificateMatcher
 import fi.refineid.android.browser.BrowserClientCertificateOutcome
@@ -67,8 +70,10 @@ import fi.refineid.android.browser.BrowserOriginAuthority
 import fi.refineid.android.browser.BrowserPinCoordinator
 import fi.refineid.android.browser.BrowserPinRequest
 import fi.refineid.android.browser.BrowserSignatureStatus
+import fi.refineid.android.browser.BrowserWebEidCoordinator
 import fi.refineid.android.browser.BundledIssuerCertificates
 import fi.refineid.android.browser.RefineIdCardProviderRegistration
+import fi.refineid.android.browser.WebEidProtocol
 import fi.refineid.android.core.AuthenticationCardService
 import fi.refineid.android.core.CanSubmission
 import fi.refineid.android.core.NfcCardKind
@@ -143,6 +148,65 @@ private fun rememberBrowserCoordinator(
     }
 
 @Composable
+private fun rememberBrowserWebEidCoordinator(
+    cardService: AuthenticationCardService,
+    coordinator: BrowserPinCoordinator,
+    originAuthority: BrowserOriginAuthority,
+    isActive: AtomicBoolean,
+    mainHandler: Handler,
+    nfcStatus: NfcReaderStatus?,
+    onPrepareAuthentication: ((() -> Unit, () -> Unit) -> Unit)?,
+    onUnlockNeeded: (BrowserCardUnlockRequest) -> Unit,
+    onConsentNeeded: (BrowserCertConsentRequest) -> Unit,
+): BrowserWebEidCoordinator {
+    val currentNfcStatus by rememberUpdatedState(nfcStatus)
+    val currentPrepareAuthentication by rememberUpdatedState(onPrepareAuthentication)
+    return remember(cardService, coordinator) {
+        BrowserWebEidCoordinator(
+            cardService = cardService,
+            signatureOperation = coordinator,
+            originAuthority = originAuthority,
+            appVersionUri = WebEidProtocol.APP_VERSION_URI_PREFIX + BuildConfig.VERSION_NAME,
+            onConsentNeeded = { origin, proceed, cancel ->
+                val request = BrowserCertConsentRequest(origin = origin, proceed = proceed, cancel = cancel)
+                if (!isActive.get()) {
+                    request.cancel()
+                } else if (Looper.myLooper() == Looper.getMainLooper()) {
+                    onConsentNeeded(request)
+                } else {
+                    mainHandler.post {
+                        if (isActive.get()) onConsentNeeded(request) else request.cancel()
+                    }
+                }
+            },
+            onCardNeeded = { retry, giveUp ->
+                if (currentNfcStatus == null) {
+                    giveUp()
+                } else {
+                    val request = BrowserCardUnlockRequest(retry = retry, giveUp = giveUp)
+                    val dispatch = {
+                        val prepare = currentPrepareAuthentication
+                        if (!isActive.get()) {
+                            request.giveUp()
+                        } else if (prepare != null) {
+                            prepare({ request.retry() }, { request.giveUp() })
+                        } else {
+                            onUnlockNeeded(request)
+                        }
+                    }
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
+                        dispatch()
+                    } else {
+                        mainHandler.post(dispatch)
+                    }
+                }
+            },
+            onTrace = AppTrace::browserWebEidCompleted,
+        )
+    }
+}
+
+@Composable
 private fun rememberBrowserWebViewClient(
     cardService: AuthenticationCardService,
     coordinator: BrowserPinCoordinator,
@@ -154,6 +218,7 @@ private fun rememberBrowserWebViewClient(
     onPrepareAuthentication: ((() -> Unit, () -> Unit) -> Unit)?,
     onUnlockNeeded: (BrowserCardUnlockRequest) -> Unit,
     onConsentNeeded: (BrowserCertConsentRequest) -> Unit,
+    onOriginChanged: (BrowserOrigin?) -> Unit = {},
 ): RefineIdWebViewClient? {
     val context = LocalContext.current
     val issuerCandidates =
@@ -176,7 +241,10 @@ private fun rememberBrowserWebViewClient(
                 issuerCandidates = issuerCandidates,
                 signatureOperation = coordinator,
                 originAuthority = originAuthority,
-                onPageChanged = page::pageChanged,
+                onPageChanged = { view, url ->
+                    page.pageChanged(view, url)
+                    onOriginChanged(BrowserWebEidBridge.verifiedHttpsOrigin(url.toUri()))
+                },
                 onCardNeeded =
                     if (nfcStatus == null) {
                         null
@@ -257,6 +325,24 @@ internal fun BrowserScreen(
                 AppTrace.browserSignatureStatus(it)
             },
         )
+    val webEidCoordinator =
+        rememberBrowserWebEidCoordinator(
+            cardService = cardService,
+            coordinator = coordinator,
+            originAuthority = originAuthority,
+            isActive = isActive,
+            mainHandler = mainHandler,
+            nfcStatus = nfcStatus,
+            onPrepareAuthentication = onPrepareAuthentication,
+            onUnlockNeeded = {
+                unlockRequest = it
+                unlockWaiting = false
+            },
+            onConsentNeeded = { request ->
+                pendingConsents.addLast(request)
+                if (consentRequest == null) showNextConsent()
+            },
+        )
     val webViewClient =
         rememberBrowserWebViewClient(
             cardService = cardService,
@@ -275,13 +361,15 @@ internal fun BrowserScreen(
                 pendingConsents.addLast(request)
                 if (consentRequest == null) showNextConsent()
             },
+            onOriginChanged = webEidCoordinator::cancelIfOriginChanged,
         )
 
-    DisposableEffect(coordinator, webViewClient) {
+    DisposableEffect(coordinator, webViewClient, webEidCoordinator) {
         onDispose {
             isActive.set(false)
             pendingConsents.clear()
             originAuthority.clear()
+            webEidCoordinator.close()
             webViewClient?.close()
             coordinator.close()
         }
@@ -289,6 +377,9 @@ internal fun BrowserScreen(
 
     BrowserContent(
         webViewClient = webViewClient,
+        webEidCoordinator = webEidCoordinator,
+        mainHandler = mainHandler,
+        isActive = isActive,
         page = page,
         signatureStatus = signatureStatus,
         onClose = onClose,
@@ -388,6 +479,9 @@ private fun RetryWhenCardReady(
 @Composable
 private fun BrowserContent(
     webViewClient: WebViewClient?,
+    webEidCoordinator: BrowserWebEidCoordinator,
+    mainHandler: Handler,
+    isActive: AtomicBoolean,
     page: BrowserPageState,
     signatureStatus: BrowserSignatureStatus,
     onClose: () -> Unit,
@@ -437,6 +531,9 @@ private fun BrowserContent(
             BrowserWebView(
                 client = webViewClient,
                 chromeClient = chromeClient,
+                webEidCoordinator = webEidCoordinator,
+                mainHandler = mainHandler,
+                isActive = isActive,
                 onWebViewCreated = { liveWebView = it },
                 onWebViewReleased = { liveWebView = null },
                 // The page view draws through the window rather than its own
@@ -458,6 +555,9 @@ private fun BrowserContent(
 private fun BrowserWebView(
     client: WebViewClient?,
     chromeClient: WebChromeClient,
+    webEidCoordinator: BrowserWebEidCoordinator,
+    mainHandler: Handler,
+    isActive: AtomicBoolean,
     onWebViewCreated: (WebView) -> Unit,
     onWebViewReleased: () -> Unit,
     modifier: Modifier = Modifier,
@@ -476,7 +576,18 @@ private fun BrowserWebView(
                     WebView.setWebContentsDebuggingEnabled(BuildDiagnostics.WEBVIEW_DEBUGGING_ENABLED)
                 }
                 WebView(viewContext).apply {
+                    layoutParams =
+                        ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
                     configureFullFeaturedBrowser()
+                    BrowserWebEidBridge.install(
+                        webView = this,
+                        coordinator = webEidCoordinator,
+                        mainHandler = mainHandler,
+                        isActive = isActive,
+                    )
                     this.webViewClient = client
                     webChromeClient = chromeClient
                     onWebViewCreated(this)
@@ -487,6 +598,7 @@ private fun BrowserWebView(
                 modifier.testTag(UiAutomationIds.BROWSER_VIEW),
             onRelease = { webView ->
                 onWebViewReleased()
+                BrowserWebEidBridge.uninstall(webView)
                 webView.stopLoading()
                 webView.webViewClient = WebViewClient()
                 webView.destroy()
