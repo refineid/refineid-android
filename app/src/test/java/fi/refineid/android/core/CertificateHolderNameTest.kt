@@ -39,11 +39,26 @@ class CertificateHolderNameTest {
         assertEquals("Juutilainen Denis", CertificateHolderName.lineFromSubject(subject))
     }
 
+    @Test
+    fun anEstonianCardUnescapesCommaSeparatedCommonNameAndStripsPersonalCode() {
+        val subject = X500Principal(ESTONIAN_SUBJECT)
+
+        assertEquals("TAMM MARI ANNA", CertificateHolderName.nameFromSubject(subject))
+        assertEquals("TAMM MARI ANNA", CertificateHolderName.lineFromSubject(subject))
+        val cn = requireNotNull(CertificateHolderName.commonName(subject))
+        assertEquals("TAMM,MARI ANNA,48001010001", cn)
+        assertEquals("48001010001", CertificateHolderName.trailingIdentifier(cn))
+        assertNull(CertificateHolderName.organizationName(subject))
+    }
+
     private companion object {
         const val ORGANISATION_SUBJECT =
             "C=FI,O=Testiorganisaatio Oy,2.5.4.5=99905322A,2.5.4.42=Denis,2.5.4.4=Juutilainen," +
                 "CN=Juutilainen Denis 99905322A"
         const val CITIZEN_SUBJECT =
             "C=FI,2.5.4.5=12345678A,2.5.4.42=MATTI,2.5.4.4=MEIKALAINEN,CN=MEIKALAINEN MATTI 12345678A"
+        const val ESTONIAN_SUBJECT =
+            "C=EE,2.5.4.5=PNOEE-48001010001,2.5.4.42=MARI ANNA,2.5.4.4=TAMM," +
+                "CN=TAMM\\,MARI ANNA\\,48001010001"
     }
 }

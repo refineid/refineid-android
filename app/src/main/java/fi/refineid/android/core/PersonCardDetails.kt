@@ -23,21 +23,9 @@ internal data class PersonCardDetails(
                 val factory = CertificateFactory.getInstance("X.509")
                 val x509 = factory.generateCertificate(ByteArrayInputStream(der)) as X509Certificate
                 val rfc2253 = x509.subjectX500Principal.getName("RFC2253")
-                val cn =
-                    "(?:^|,)\\s*CN=([^,]+)".toRegex().find(rfc2253)?.groupValues?.get(1)
-                        ?: return null
-
-                val tokens = cn.split(" ").filter { it.isNotBlank() }
-                val (nameTokens, idToken) =
-                    if (tokens.isNotEmpty() &&
-                        tokens.last().matches("[0-9A-Za-z]{6,12}".toRegex()) &&
-                        tokens.last().any { it.isDigit() }
-                    ) {
-                        tokens.dropLast(1) to tokens.last()
-                    } else {
-                        tokens to null
-                    }
-                val formattedName = if (nameTokens.isNotEmpty()) nameTokens.joinToString(" ") else cn
+                val cn = CertificateHolderName.commonName(x509.subjectX500Principal) ?: return null
+                val formattedName = CertificateHolderName.stripIdentifier(cn)
+                val idToken = CertificateHolderName.trailingIdentifier(cn)
 
                 val countryCode =
                     "(?:^|,)\\s*C=([^,]+)".toRegex().find(rfc2253)?.groupValues?.get(1) ?: "FI"
@@ -50,9 +38,8 @@ internal data class PersonCardDetails(
                         else -> countryCode
                     }
 
-                val issuerRfc = x509.issuerX500Principal.getName("RFC2253")
                 val issuerCn =
-                    "(?:^|,)\\s*CN=([^,]+)".toRegex().find(issuerRfc)?.groupValues?.get(1)
+                    CertificateHolderName.commonName(x509.issuerX500Principal)
                         ?: "Digi- ja väestötietovirasto (DVV)"
                 val cleanIssuer =
                     if (issuerCn.contains("VRK", ignoreCase = true) ||
