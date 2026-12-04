@@ -65,6 +65,7 @@ internal object UiAutomationIds {
     const val BROWSER_CLOSE_ACTION = "browserCloseAction"
     const val BROWSER_COPY_LINK_ACTION = "browserCopyLinkAction"
     const val BROWSER_SHARE_ACTION = "browserShareAction"
+    const val BROWSER_DESKTOP_SITE_ACTION = "browserDesktopSiteAction"
     const val BROWSER_OPEN_EXTERNAL_ACTION = "browserOpenExternalAction"
 
     const val BROWSER_PIN1_FIELD = "browserPin1Field"
