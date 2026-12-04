@@ -29,6 +29,13 @@ import time
 import traceback
 import unittest
 
+# Two login deadlines the script must honour independently of how many adb
+# calls one poll makes. A run's fixed startup cost cancels in their difference.
+LOGIN_DEADLINE_SECONDS = 0.25
+WIDER_LOGIN_DEADLINE_SECONDS = 2.25
+DEADLINE_DELTA_MIN_FRACTION = 0.5
+DEADLINE_DELTA_MAX_MULTIPLE = 2
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / 'Scripts'
 if str(SCRIPTS_DIR) not in sys.path:
@@ -1339,24 +1346,49 @@ class AndroidTestScriptsSuite(unittest.TestCase):
         self.assertEqual(ok_run.stdout.splitlines()[-1], 'client-certificate signature succeeded')
 
         # Absolute deadline must not be multiplied across dump/cat/phone/logcat calls.
+        # One run's startup cost is fixed and dominant on a slow host, so compare two
+        # deadlines: the difference must follow the deadline, not the number of calls.
         slow_ui = self.root / 'login-slow-ui.json'
-        write_browser_ui_state(
-            slow_ui,
-            '<hierarchy><node resource-id="browserView" bounds="[0,0][100,100]"/></hierarchy>',
+
+        def run_with_deadline(deadline_seconds: float):
+            # The fake adb consumes one snapshot per dump, so each run starts
+            # from the same preamble.
+            write_browser_ui_state(
+                slow_ui,
+                '<hierarchy><node resource-id="browserView" bounds="[0,0][100,100]"/></hierarchy>',
+            )
+            start = time.monotonic()
+            run = self.run_py(
+                'rapp-tablet-browser-login.py',
+                FAKE_UI_STATE=str(slow_ui),
+                FAKE_ADB_LOGCAT='',
+                FAKE_ADB_SLEEP_DUMP='0.04',
+                REFINEID_LOGIN_TIMEOUT_SECONDS=str(deadline_seconds),
+                REFINEID_UI_POLL_SECONDS='0.01',
+            )
+            return run, time.monotonic() - start
+
+        narrow_run, narrow_elapsed = run_with_deadline(LOGIN_DEADLINE_SECONDS)
+        self.assertNotEqual(narrow_run.returncode, 0)
+        self.assertIn('no handshake outcome', narrow_run.stderr)
+        wide_run, wide_elapsed = run_with_deadline(WIDER_LOGIN_DEADLINE_SECONDS)
+        self.assertNotEqual(wide_run.returncode, 0)
+        self.assertIn('no handshake outcome', wide_run.stderr)
+        deadline_delta = WIDER_LOGIN_DEADLINE_SECONDS - LOGIN_DEADLINE_SECONDS
+        observed_delta = wide_elapsed - narrow_elapsed
+        self.assertGreaterEqual(
+            observed_delta,
+            deadline_delta * DEADLINE_DELTA_MIN_FRACTION,
+            msg=f'the wider deadline did not wait for it: {observed_delta:.2f}s',
         )
-        start = time.monotonic()
-        timed_out = self.run_py(
-            'rapp-tablet-browser-login.py',
-            FAKE_UI_STATE=str(slow_ui),
-            FAKE_ADB_LOGCAT='',
-            FAKE_ADB_SLEEP_DUMP='0.04',
-            REFINEID_LOGIN_TIMEOUT_SECONDS='0.25',
-            REFINEID_UI_POLL_SECONDS='0.01',
+        self.assertLess(
+            observed_delta,
+            deadline_delta * DEADLINE_DELTA_MAX_MULTIPLE,
+            msg=(
+                'the wider deadline added more than it costs once, so the deadline may '
+                f'be multiplied per call: {observed_delta:.2f}s'
+            ),
         )
-        elapsed = time.monotonic() - start
-        self.assertNotEqual(timed_out.returncode, 0)
-        self.assertIn('no handshake outcome', timed_out.stderr)
-        self.assertLess(elapsed, 2.5, msg=f'login deadline exceeded by too much: {elapsed:.2f}s')
 
     def test_start_and_stop_tablet_emulator_avd_binding_and_scoped_ownership_repair(self):
         self.assertTrue(START_EMU.same_ipv4_network('192.0.2.10', '255.255.255.0', '192.0.2.42'))
