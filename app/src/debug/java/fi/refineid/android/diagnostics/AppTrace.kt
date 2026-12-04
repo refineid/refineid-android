@@ -3,6 +3,8 @@ package fi.refineid.android.diagnostics
 import android.util.Log
 import fi.refineid.android.browser.BrowserClientCertificateOutcome
 import fi.refineid.android.browser.BrowserSignatureStatus
+import fi.refineid.android.browser.WebEidAction
+import fi.refineid.android.browser.WebEidTraceOutcome
 import fi.refineid.android.core.AtrValidation
 import fi.refineid.android.core.AuthenticationSigningAlgorithm
 import fi.refineid.android.core.AuthenticationSigningInputMode
@@ -640,6 +642,17 @@ internal object AppTrace {
     /** The WebAuthn level this browser is configured for. */
     fun browserWebAuthentication(support: BrowserWebAuthenticationSupport) {
         debug("browser:web-authentication configured=" + support)
+    }
+
+    fun browserWebEidSupported(supported: Boolean) {
+        debug("browser:web-eid-bridge supported=" + supported)
+    }
+
+    fun browserWebEidCompleted(
+        action: WebEidAction,
+        outcome: WebEidTraceOutcome,
+    ) {
+        debug("browser:web-eid action=" + action + " outcome=" + outcome)
     }
 
     fun browserTlsError(primaryError: Int) {

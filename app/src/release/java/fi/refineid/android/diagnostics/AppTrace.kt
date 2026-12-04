@@ -2,6 +2,8 @@ package fi.refineid.android.diagnostics
 
 import fi.refineid.android.browser.BrowserClientCertificateOutcome
 import fi.refineid.android.browser.BrowserSignatureStatus
+import fi.refineid.android.browser.WebEidAction
+import fi.refineid.android.browser.WebEidTraceOutcome
 import fi.refineid.android.core.AtrValidation
 import fi.refineid.android.core.AuthenticationSigningAlgorithm
 import fi.refineid.android.core.AuthenticationSigningInputMode
@@ -186,6 +188,13 @@ internal object AppTrace {
     fun browserNavigationBlocked() = Unit
 
     fun browserWebAuthentication(support: BrowserWebAuthenticationSupport) = Unit
+
+    fun browserWebEidSupported(supported: Boolean) = Unit
+
+    fun browserWebEidCompleted(
+        action: WebEidAction,
+        outcome: WebEidTraceOutcome,
+    ) = Unit
 
     fun browserTlsError(primaryError: Int) = Unit
 
