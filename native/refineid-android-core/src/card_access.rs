@@ -29,7 +29,9 @@ use refineid_apdu::{CardTransport, TransportOutcome};
 use refineid_pace::{CardAccess, PaceError, read_card_access};
 use refineid_pkcs15::Pkcs15Error;
 
-use crate::organization_card::{ContactlessCardKind, contactless_card_kind};
+use crate::organization_card::{
+    CardClassificationFailure, ContactlessCardKind, classify_contactless_card,
+};
 
 /// Coarse typed outcome of one contactless `EF.CardAccess` probe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,15 +74,26 @@ pub(crate) fn read_card_access_in_plain<T: CardTransport>(
     }
 }
 
-/// Read and parse `EF.CardAccess` over a plain (pre-PACE) transport.
+/// Read and parse `EF.CardAccess` over a plain (pre-PACE) transport and
+/// classify whether the card opens with a CAN or an organizational PIN.
 pub(crate) fn probe_card_access<T: CardTransport>(
     transport: &mut T,
 ) -> Result<CardAccessSummary, CardAccessProbeFailure> {
     let card_access = read_card_access_in_plain(transport).map_err(map_pace_error)?;
+    let kind =
+        classify_contactless_card(transport, &card_access).map_err(map_classification_error)?;
     Ok(CardAccessSummary {
-        kind: contactless_card_kind(&card_access),
+        kind,
         pace_entry_count: u8::try_from(card_access.pace_infos().len()).unwrap_or(u8::MAX),
     })
+}
+
+const fn map_classification_error(error: CardClassificationFailure) -> CardAccessProbeFailure {
+    match error {
+        CardClassificationFailure::CardUnavailable => CardAccessProbeFailure::CardUnavailable,
+        CardClassificationFailure::Transport => CardAccessProbeFailure::Transport,
+        CardClassificationFailure::Bridge => CardAccessProbeFailure::Bridge,
+    }
 }
 
 fn map_pace_error<E>(error: PaceError<E>) -> CardAccessProbeFailure {
@@ -121,13 +134,14 @@ mod tests {
 
     use refineid_apdu::{CardTransport, CommandApdu, CredentialCommand, ResponseApdu};
     use refineid_ber::{BerEncoder, tlv};
-    use refineid_pace::PaceDomain;
+    use refineid_pace::{PASSWORD_REF_CAN, PaceDomain};
 
     use super::{CardAccessProbeFailure, map_pkcs15_error, probe_card_access};
     use crate::organization_card::ContactlessCardKind;
 
     const INS_SELECT: u8 = 0xA4;
     const INS_READ_BINARY: u8 = 0xB0;
+    const INS_MSE: u8 = 0x22;
     const INS_INDEX: usize = 1;
     const P1_INDEX: usize = 2;
     const P2_INDEX: usize = 3;
@@ -144,35 +158,67 @@ mod tests {
     const TAG_INTEGER: u8 = 0x02;
     const TAG_SEQUENCE: u8 = 0x30;
     const TAG_SET: u8 = 0x31;
+    /// Password-reference object of `MSE:Set AT`, tag and length (BSI TR-03110-3 section B.14.1).
+    const MSE_PASSWORD_HEADER: [u8; 2] = [0x83, 0x01];
+    /// Organizational PIN 1 reference (`0x03`, FINEID S4-2 v4.0 section 4.2).
+    const PIN1_REF_ORGANIZATIONAL: u8 = 0x03;
+    /// Organizational PUK reference (`0x12`, FINEID S4-2 v4.0 section 4.3).
+    const PUK_REF_ORGANIZATIONAL: u8 = 0x12;
 
     /// A card before PACE: it refuses any SELECT of the MF as the
     /// organization card does on the phone (`6985`, then `6A87` by name),
-    /// optionally refuses `refusals` more selects first, and serves
-    /// EF.CardAccess.
+    /// optionally refuses `refusals` more selects first, serves
+    /// EF.CardAccess, and answers counter-safe `MSE:Set AT` probes.
     struct PrePaceCard {
         file: Vec<u8>,
         refusals: VecDeque<StatusWord>,
+        can_status: StatusWord,
+        org_pin1_status: StatusWord,
         commands: Vec<Vec<u8>>,
     }
 
     impl PrePaceCard {
         fn new(domain: PaceDomain) -> Self {
-            let mut fields = BerEncoder::default();
-            fields
-                .push_tlv(TAG_OID, ID_PACE_GM_256)
-                .expect("the OID encodes");
-            fields
-                .push_tlv(TAG_INTEGER, [PACE_VERSION])
-                .expect("the version encodes");
-            fields
-                .push_tlv(TAG_INTEGER, [domain.parameter_id()])
-                .expect("the parameter encodes");
-            let info = tlv(TAG_SEQUENCE, fields.finish()).expect("PACEInfo encodes");
+            Self::with_domains(
+                &[domain],
+                StatusWord::ReferenceDataNotFound,
+                StatusWord::Success,
+            )
+        }
+
+        fn with_domains(
+            domains: &[PaceDomain],
+            can_status: StatusWord,
+            org_pin1_status: StatusWord,
+        ) -> Self {
+            let mut entries = Vec::new();
+            for &domain in domains {
+                let mut fields = BerEncoder::default();
+                fields
+                    .push_tlv(TAG_OID, ID_PACE_GM_256)
+                    .expect("the OID encodes");
+                fields
+                    .push_tlv(TAG_INTEGER, [PACE_VERSION])
+                    .expect("the version encodes");
+                fields
+                    .push_tlv(TAG_INTEGER, [domain.parameter_id()])
+                    .expect("the parameter encodes");
+                entries.extend_from_slice(&tlv(TAG_SEQUENCE, fields.finish()).expect("PACEInfo"));
+            }
             Self {
-                file: tlv(TAG_SET, info).expect("the SET encodes"),
+                file: tlv(TAG_SET, entries).expect("the SET encodes"),
                 refusals: VecDeque::new(),
+                can_status,
+                org_pin1_status,
                 commands: Vec::new(),
             }
+        }
+
+        fn mse_password_ref(command: &[u8]) -> Option<u8> {
+            command
+                .windows(MSE_PASSWORD_HEADER.len() + 1)
+                .find(|window| window[..MSE_PASSWORD_HEADER.len()] == MSE_PASSWORD_HEADER)
+                .map(|window| window[MSE_PASSWORD_HEADER.len()])
         }
 
         fn selects_the_mf(command: &[u8]) -> bool {
@@ -217,6 +263,13 @@ mod tests {
                         ..status(StatusWord::Success)
                     }
                 }
+                INS_MSE => match Self::mse_password_ref(&bytes) {
+                    Some(PASSWORD_REF_CAN) => status(self.can_status),
+                    Some(PIN1_REF_ORGANIZATIONAL | PUK_REF_ORGANIZATIONAL) => {
+                        status(self.org_pin1_status)
+                    }
+                    _ => status(StatusWord::ReferenceDataNotFound),
+                },
                 _ => return Err("not expected before PACE".to_owned()),
             };
             Ok(TransportOutcome::Response(answer))
@@ -253,6 +306,40 @@ mod tests {
         let mut card = PrePaceCard::new(PaceDomain::BrainpoolP384r1);
         let summary = probe_card_access(&mut card).expect("EF.CardAccess reads");
         assert_eq!(summary.kind, Some(ContactlessCardKind::Personal));
+        assert!(
+            card.commands
+                .iter()
+                .all(|command| command[INS_INDEX] != INS_MSE),
+            "brainpool-only citizen card needs no MSE:Set AT probe"
+        );
+    }
+
+    #[test]
+    fn a_nist_personal_card_accepting_can_is_classified_as_personal() {
+        for domains in [
+            &[PaceDomain::NistP384][..],
+            &[PaceDomain::NistP256][..],
+            &[PaceDomain::NistP384, PaceDomain::BrainpoolP384r1][..],
+        ] {
+            let mut card = PrePaceCard::with_domains(
+                domains,
+                StatusWord::Success,
+                StatusWord::ReferenceDataNotFound,
+            );
+            let summary = probe_card_access(&mut card).expect("EF.CardAccess reads");
+            assert_eq!(summary.kind, Some(ContactlessCardKind::Personal));
+        }
+    }
+
+    #[test]
+    fn an_unknown_nist_card_refusing_both_can_and_org_pin1_names_no_kind() {
+        let mut card = PrePaceCard::with_domains(
+            &[PaceDomain::NistP384],
+            StatusWord::ReferenceDataNotFound,
+            StatusWord::ReferenceDataNotFound,
+        );
+        let summary = probe_card_access(&mut card).expect("EF.CardAccess reads");
+        assert_eq!(summary.kind, None);
     }
 
     #[test]

@@ -36,7 +36,8 @@ use refineid_auth::{
 use refineid_ber::BerEncoder;
 use refineid_pace::commands::MseSetAt;
 use refineid_pace::{
-    CardAccess, PaceDomain, PaceError, PacePassword, PaceSession, SmTransport, run_pace,
+    CardAccess, PASSWORD_REF_CAN, PaceDomain, PaceError, PaceInfo, PacePassword, PaceSession,
+    SmTransport, run_pace,
 };
 use refineid_pkcs15::{Pkcs15Error, Pkcs15Ops as _};
 use refineid_sign::{Pin2ChannelError, Pin2ChannelSignOps, SignScheme};
@@ -78,12 +79,11 @@ const TAG_MSE_DOMAIN: u8 = 0x84;
 /// (BSI TR-03110-3 section B.14.1).
 const INITIAL_TRIES: u8 = 5;
 
-/// What opens a card on the contactless interface, as its EF.CardAccess
-/// tells before any password is sent.
-///
-/// The citizen cards list brainpoolP384r1 alone (FINEID S4-1 v4.2 section
-/// 3.2); the organization card lists NIST P-256 and P-384 alone (FINEID
-/// S4-2 v4.0 section 6; doc/reference/pace.md in refineid-core).
+/// `6283`, selected file or password deactivated (BSI TR-03110-3 section B.14.1).
+const SW_PASSWORD_DEACTIVATED: u16 = 0x6283;
+
+/// What opens a card on the contactless interface, as its EF.CardAccess and
+/// counter-safe `MSE:Set AT` answers tell before any password is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ContactlessCardKind {
     /// Opens with the Card Access Number printed on the card.
@@ -92,10 +92,114 @@ pub(crate) enum ContactlessCardKind {
     Organization,
 }
 
-/// The kind `card_access` names; `None` for a file that lists no suite this
-/// software runs or mixes the two families, to which no password is sent.
-pub(crate) fn contactless_card_kind(card_access: &CardAccess) -> Option<ContactlessCardKind> {
-    card_access.generic_mapping_suite()?;
+/// Transport or local-encoding failure while classifying a contactless card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CardClassificationFailure {
+    /// Card left the field or was never present.
+    CardUnavailable,
+    /// The exchange failed or left the card state uncertain.
+    Transport,
+    /// Local command-encoding failure that never touched the card.
+    Bridge,
+}
+
+impl CardClassificationFailure {
+    const fn into_channel_refusal(self) -> ChannelRefusal {
+        match self {
+            Self::CardUnavailable => ChannelRefusal::CardUnavailable,
+            Self::Transport => ChannelRefusal::Transport,
+            Self::Bridge => ChannelRefusal::Bridge,
+        }
+    }
+}
+
+/// Send one counter-safe, secret-free `MSE:Set AT` naming `suite` and
+/// `password_reference` (BSI TR-03110-3 section B.14.1).
+fn mse_set_at<T: CardTransport>(
+    transport: &mut T,
+    suite: PaceInfo,
+    password_reference: u8,
+) -> Result<StatusWord, CardClassificationFailure> {
+    let mut encoder = BerEncoder::with_capacity(ID_PACE_ECDH_GM_AES_CBC_CMAC_256.len());
+    encoder
+        .push_tlv(TAG_MSE_MECHANISM, ID_PACE_ECDH_GM_AES_CBC_CMAC_256)
+        .and_then(|()| encoder.push_tlv(TAG_MSE_PASSWORD, [password_reference]))
+        .and_then(|()| encoder.push_tlv(TAG_MSE_DOMAIN, [suite.domain().parameter_id()]))
+        .map_err(|_encoding| CardClassificationFailure::Bridge)?;
+    let command = MseSetAt {
+        data: encoder.finish(),
+    }
+    .into_apdu()
+    .map_err(|_encoding| CardClassificationFailure::Bridge)?;
+    let response = transport
+        .transmit(&command)
+        .map_err(|_transport| CardClassificationFailure::Transport)?
+        .into_response()
+        .map_err(|outcome| match outcome {
+            TransportOutcome::NoCard | TransportOutcome::ReaderRemoved => {
+                CardClassificationFailure::CardUnavailable
+            }
+            TransportOutcome::TimeoutUnknownState
+            | TransportOutcome::CardReset
+            | TransportOutcome::ProtocolDesync
+            | TransportOutcome::Response(_) => CardClassificationFailure::Transport,
+        })?;
+    if !response.body.is_empty() {
+        return Err(CardClassificationFailure::Transport);
+    }
+    Ok(response.status_word())
+}
+
+const fn is_recognized_org_pin_mse_status(status: StatusWord) -> bool {
+    matches!(
+        status,
+        StatusWord::Success
+            | StatusWord::PinIncorrect { .. }
+            | StatusWord::AuthenticationBlocked
+            | StatusWord::ReferenceDataInvalidated
+            | StatusWord::Other(SW_PASSWORD_DEACTIVATED)
+    )
+}
+
+/// Recognized `MSE:Set AT` answers for the FINEID S4-2 organizational PUK
+/// (`0x12`): active (`9000`), lowered retries (`63Cx`), or blocked (`6983`).
+/// `6984` (`ReferenceDataInvalidated`) and `6283` are rejected so an
+/// unrelated card returning "data unusable" for `0x12` is never classified
+/// as a FINEID organization card.
+const fn is_recognized_org_puk_mse_status(status: StatusWord) -> bool {
+    matches!(
+        status,
+        StatusWord::Success | StatusWord::PinIncorrect { .. } | StatusWord::AuthenticationBlocked
+    )
+}
+
+/// Classify whether the card on `transport` opens with a Card Access Number
+/// (`Personal`) or with an organizational PIN (`Organization`).
+///
+/// Requires at least one generic-mapping AES-256 suite in `card_access`. A
+/// card listing `brainpoolP384r1` alone is classified as `Personal` with no
+/// extra command (FINEID S4-1 v4.2 section 3.2). Any card listing NIST P-256
+/// or P-384 (alone or alongside Brainpool, such as EstEID 2025 or a FINEID
+/// organization card) is probed with one counter-safe, secret-free `MSE:Set AT`
+/// naming `PASSWORD_REF_CAN` (`0x02`, BSI TR-03110-3 section B.14.1):
+///
+/// - `9000` identifies a card that accepts a CAN (`Personal`).
+/// - On a NIST-only card that answers `6A88` (`ReferenceDataNotFound`) to
+///   CAN, counter-safe `MSE:Set AT` probes name organizational PIN 1 (`0x03`)
+///   and the FINEID S4-2 organizational PUK (`0x12`, FINEID S4-2 v4.0
+///   sections 4.2, 4.3 and 6). Both must answer with a recognized PIN/PUK
+///   state (`9000`, `63Cx`, `6283`, `6983`, or `6984`) to identify
+///   `Organization`, distinguishing FINEID S4-2 cards from generic TR-03110-3
+///   PIN-based eID cards whose PUK reference is `0x04`.
+/// - Any other CAN refusal (`6982`, `6985`, `6988`, etc.) or a CAN refusal
+///   on a mixed Brainpool + NIST card yields `Ok(None)` without probing PIN 1.
+pub(crate) fn classify_contactless_card<T: CardTransport>(
+    transport: &mut T,
+    card_access: &CardAccess,
+) -> Result<Option<ContactlessCardKind>, CardClassificationFailure> {
+    let Some(suite) = card_access.generic_mapping_suite() else {
+        return Ok(None);
+    };
     let mut lists_brainpool = false;
     let mut lists_nist = false;
     for info in card_access.pace_infos() {
@@ -104,10 +208,28 @@ pub(crate) fn contactless_card_kind(card_access: &CardAccess) -> Option<Contactl
             PaceDomain::NistP256 | PaceDomain::NistP384 => lists_nist = true,
         }
     }
-    match (lists_brainpool, lists_nist) {
-        (true, false) => Some(ContactlessCardKind::Personal),
-        (false, true) => Some(ContactlessCardKind::Organization),
-        (true, true) | (false, false) => None,
+    if lists_brainpool && !lists_nist {
+        return Ok(Some(ContactlessCardKind::Personal));
+    }
+    if !lists_nist {
+        return Ok(None);
+    }
+    let can_status = mse_set_at(transport, suite, PASSWORD_REF_CAN)?;
+    if can_status == StatusWord::Success {
+        return Ok(Some(ContactlessCardKind::Personal));
+    }
+    if lists_brainpool || can_status != StatusWord::ReferenceDataNotFound {
+        return Ok(None);
+    }
+    let org_pin1_status = mse_set_at(transport, suite, OrganizationCredential::Pin1.reference())?;
+    if !is_recognized_org_pin_mse_status(org_pin1_status) {
+        return Ok(None);
+    }
+    let org_puk_status = mse_set_at(transport, suite, OrganizationCredential::Puk.reference())?;
+    if is_recognized_org_puk_mse_status(org_puk_status) {
+        Ok(Some(ContactlessCardKind::Organization))
+    } else {
+        Ok(None)
     }
 }
 
@@ -240,9 +362,10 @@ fn organization_card_access<T: CardTransport>(
         PaceError::Outcome(outcome) => outcome_refusal(&outcome),
         _ => ChannelRefusal::NotOrganizationCard,
     })?;
-    match contactless_card_kind(&card_access) {
-        Some(ContactlessCardKind::Organization) => Ok(card_access),
-        Some(ContactlessCardKind::Personal) | None => Err(ChannelRefusal::NotOrganizationCard),
+    match classify_contactless_card(transport, &card_access) {
+        Ok(Some(ContactlessCardKind::Organization)) => Ok(card_access),
+        Ok(Some(ContactlessCardKind::Personal) | None) => Err(ChannelRefusal::NotOrganizationCard),
+        Err(failure) => Err(failure.into_channel_refusal()),
     }
 }
 
@@ -257,23 +380,9 @@ fn counter_from_mse<T: CardTransport>(
     let suite = card_access
         .generic_mapping_suite()
         .ok_or(ChannelRefusal::NotOrganizationCard)?;
-    let mut encoder = BerEncoder::with_capacity(ID_PACE_ECDH_GM_AES_CBC_CMAC_256.len());
-    encoder
-        .push_tlv(TAG_MSE_MECHANISM, ID_PACE_ECDH_GM_AES_CBC_CMAC_256)
-        .and_then(|()| encoder.push_tlv(TAG_MSE_PASSWORD, [credential.reference()]))
-        .and_then(|()| encoder.push_tlv(TAG_MSE_DOMAIN, [suite.domain().parameter_id()]))
-        .map_err(|_encoding| ChannelRefusal::Bridge)?;
-    let command = MseSetAt {
-        data: encoder.finish(),
-    }
-    .into_apdu()
-    .map_err(|_encoding| ChannelRefusal::Bridge)?;
-    let response = transport
-        .transmit(&command)
-        .map_err(|_transport| ChannelRefusal::Transport)?
-        .into_response()
-        .map_err(|outcome| outcome_refusal(&outcome))?;
-    Ok(status_from_mse(response.status_word()))
+    let status = mse_set_at(transport, suite, credential.reference())
+        .map_err(CardClassificationFailure::into_channel_refusal)?;
+    Ok(status_from_mse(status))
 }
 
 /// The state an `MSE:Set AT` status word reports (BSI TR-03110-3 section
@@ -439,17 +548,19 @@ pub(crate) fn organization_open<T: CardTransport>(
         );
     }
     let outcome = match read_authentication_certificate(&mut secure) {
-        Ok(certificate) => {
-            read_on_card_ca_certificates(&mut secure);
-            // Optional, so read last: a refused select of an absent file can
-            // leave another file current.
-            let qualified = read_organization_qualified_certificate(&mut secure);
-            OrganizationOpenOutcome::Ready {
-                certificate,
-                preflight,
-                qualified,
+        Ok(certificate) => match read_on_card_ca_certificates(&mut secure) {
+            Ok(()) => {
+                // Optional, so read last: a refused select of an absent file can
+                // leave another file current.
+                let qualified = read_organization_qualified_certificate(&mut secure);
+                OrganizationOpenOutcome::Ready {
+                    certificate,
+                    preflight,
+                    qualified,
+                }
             }
-        }
+            Err(failure) => OrganizationOpenOutcome::Unreadable(failure),
+        },
         Err(failure) => OrganizationOpenOutcome::Unreadable(failure),
     };
     (outcome, secure.into_inner())
@@ -749,12 +860,12 @@ mod tests {
     use refineid_ber::{BerEncoder, tlv};
     use refineid_digest::Sha384;
     use refineid_pace::testkit::OrganizationalCard;
-    use refineid_pace::{CardAccess, PaceDomain, UnvalidatedCardAccess};
+    use refineid_pace::{CardAccess, PASSWORD_REF_CAN, PaceDomain, UnvalidatedCardAccess};
     use refineid_sign::RSA_3072_SIG_BYTES;
 
     use super::{
         ChannelRefusal, ContactlessCardKind, ID_PACE_ECDH_GM_AES_CBC_CMAC_256,
-        OrganizationCredential, contactless_card_kind, open_channel,
+        OrganizationCredential, classify_contactless_card, open_channel,
         organization_authenticate_and_sign, organization_change_pin1, organization_change_pin2,
         organization_credential_health, organization_open, organization_qualified_sign,
         organization_reset_pin, organization_verify_pin1, read_organization_counter,
@@ -898,11 +1009,17 @@ mod tests {
     }
 
     /// Serves SELECT and READ BINARY of `file` in the clear, as the card does
-    /// before PACE, and hands every other command to `inner`. Records the
-    /// plain commands it was sent.
+    /// before PACE, answers the counter-safe classification `MSE:Set AT`
+    /// probes, and hands every other command to `inner`. Records the plain
+    /// commands sent to `inner`.
     struct PlainFront<C> {
         file: Vec<u8>,
         plain: Vec<Vec<u8>>,
+        can_status: StatusWord,
+        org_pin1_probe_status: StatusWord,
+        org_puk_probe_status: StatusWord,
+        awaiting_org_pin1_probe: bool,
+        awaiting_org_puk_probe: bool,
         inner: C,
     }
 
@@ -911,8 +1028,46 @@ mod tests {
             Self {
                 file,
                 plain: Vec::new(),
+                can_status: SW_REFERENCE_NOT_FOUND,
+                org_pin1_probe_status: StatusWord::Success,
+                org_puk_probe_status: StatusWord::Success,
+                awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
                 inner,
             }
+        }
+
+        fn accepting_can(file: Vec<u8>, inner: C) -> Self {
+            Self {
+                file,
+                plain: Vec::new(),
+                can_status: StatusWord::Success,
+                org_pin1_probe_status: SW_REFERENCE_NOT_FOUND,
+                org_puk_probe_status: SW_REFERENCE_NOT_FOUND,
+                awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
+                inner,
+            }
+        }
+
+        fn rejecting_both(file: Vec<u8>, inner: C) -> Self {
+            Self {
+                file,
+                plain: Vec::new(),
+                can_status: SW_REFERENCE_NOT_FOUND,
+                org_pin1_probe_status: SW_REFERENCE_NOT_FOUND,
+                org_puk_probe_status: SW_REFERENCE_NOT_FOUND,
+                awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
+                inner,
+            }
+        }
+
+        fn mse_password_ref(command: &[u8]) -> Option<u8> {
+            command
+                .windows(MSE_PASSWORD_HEADER.len() + 1)
+                .find(|window| window[..MSE_PASSWORD_HEADER.len()] == MSE_PASSWORD_HEADER)
+                .map(|window| window[MSE_PASSWORD_HEADER.len()])
         }
 
         fn sent(&self, instruction: u8) -> usize {
@@ -951,6 +1106,32 @@ mod tests {
                 let body = self.file.get(offset..end).unwrap_or_default().to_vec();
                 self.plain.push(bytes);
                 return Ok(TransportOutcome::Response(answer(body)));
+            }
+            if plain && instruction == INS_MSE {
+                if Self::mse_password_ref(&bytes) == Some(PASSWORD_REF_CAN) {
+                    self.awaiting_org_pin1_probe = self.can_status != StatusWord::Success;
+                    self.awaiting_org_puk_probe = false;
+                    return Ok(TransportOutcome::Response(status(self.can_status)));
+                }
+                if self.awaiting_org_pin1_probe
+                    && Self::mse_password_ref(&bytes)
+                        == Some(OrganizationCredential::Pin1.reference())
+                {
+                    self.awaiting_org_pin1_probe = false;
+                    self.awaiting_org_puk_probe = true;
+                    return Ok(TransportOutcome::Response(status(
+                        self.org_pin1_probe_status,
+                    )));
+                }
+                if self.awaiting_org_puk_probe
+                    && Self::mse_password_ref(&bytes)
+                        == Some(OrganizationCredential::Puk.reference())
+                {
+                    self.awaiting_org_puk_probe = false;
+                    return Ok(TransportOutcome::Response(status(
+                        self.org_puk_probe_status,
+                    )));
+                }
             }
             if bytes.first() != Some(&ApduClass::SecureMessaging.as_byte()) {
                 self.plain.push(bytes);
@@ -1058,19 +1239,26 @@ mod tests {
     }
 
     #[test]
-    fn the_card_access_file_names_the_kind() {
+    fn the_card_access_file_and_mse_probe_name_the_kind() {
+        let mut org = PlainFront::new(organization_file(), Script::default());
         assert_eq!(
-            contactless_card_kind(&parsed(organization_file())),
-            Some(ContactlessCardKind::Organization)
+            classify_contactless_card(&mut org, &parsed(organization_file())),
+            Ok(Some(ContactlessCardKind::Organization))
         );
+        let mut citizen = PlainFront::new(citizen_file(), Script::default());
         assert_eq!(
-            contactless_card_kind(&parsed(citizen_file())),
-            Some(ContactlessCardKind::Personal)
+            classify_contactless_card(&mut citizen, &parsed(citizen_file())),
+            Ok(Some(ContactlessCardKind::Personal))
+        );
+        let mut estonian_nist = PlainFront::accepting_can(organization_file(), Script::default());
+        assert_eq!(
+            classify_contactless_card(&mut estonian_nist, &parsed(organization_file())),
+            Ok(Some(ContactlessCardKind::Personal))
         );
     }
 
     #[test]
-    fn a_file_mixing_the_families_or_lacking_generic_mapping_names_no_kind() {
+    fn a_file_mixing_the_families_or_lacking_generic_mapping_classifies_by_can_probe() {
         let mixed = card_access_file(&[
             pace_info(ID_PACE_ECDH_GM_AES_CBC_CMAC_256, PaceDomain::NistP384),
             pace_info(
@@ -1078,12 +1266,155 @@ mod tests {
                 PaceDomain::BrainpoolP384r1,
             ),
         ]);
-        assert_eq!(contactless_card_kind(&parsed(mixed)), None);
+        let mut mixed_can = PlainFront::accepting_can(mixed.clone(), Script::default());
+        assert_eq!(
+            classify_contactless_card(&mut mixed_can, &parsed(mixed.clone())),
+            Ok(Some(ContactlessCardKind::Personal))
+        );
+        let mut mixed_no_can = PlainFront::new(mixed.clone(), Script::default());
+        assert_eq!(
+            classify_contactless_card(&mut mixed_no_can, &parsed(mixed)),
+            Ok(None)
+        );
+        let mut unknown_nist = PlainFront::rejecting_both(organization_file(), Script::default());
+        assert_eq!(
+            classify_contactless_card(&mut unknown_nist, &parsed(organization_file())),
+            Ok(None)
+        );
         let integrated_only = card_access_file(&[pace_info(
             ID_PACE_ECDH_IM_AES_CBC_CMAC_256,
             PaceDomain::NistP384,
         )]);
-        assert_eq!(contactless_card_kind(&parsed(integrated_only)), None);
+        let mut integrated = PlainFront::new(integrated_only.clone(), Script::default());
+        assert_eq!(
+            classify_contactless_card(&mut integrated, &parsed(integrated_only)),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn a_pin_is_never_named_to_an_estonian_nist_can_card() {
+        let (outcome, card) = organization_verify_pin1(
+            PlainFront::accepting_can(organization_file(), Script::default()),
+            SYNTHETIC_PIN1.to_vec(),
+        );
+        assert_eq!(outcome, Err(AuthenticationSignFailure::PaceRejected));
+        assert_eq!(card.sent(INS_MSE), 0, "no PIN MSE:Set AT reached inner");
+        assert_eq!(card.sent(INS_GENERAL_AUTHENTICATE), 0);
+    }
+
+    #[test]
+    fn non_6a88_can_refusal_stops_before_org_pin1_probe() {
+        const SW_SECURITY_NOT_SATISFIED: StatusWord = StatusWord::Other(0x6982);
+        const SW_SM_DATA_INCORRECT: StatusWord = StatusWord::Other(0x6988);
+        for can_refusal in [
+            SW_SECURITY_NOT_SATISFIED,
+            SW_CONDITIONS_NOT_SATISFIED,
+            SW_SM_DATA_INCORRECT,
+        ] {
+            let mut card = PlainFront {
+                file: organization_file(),
+                plain: Vec::new(),
+                can_status: can_refusal,
+                org_pin1_probe_status: StatusWord::Success,
+                org_puk_probe_status: StatusWord::Success,
+                awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
+                inner: Script::default(),
+            };
+            assert_eq!(
+                classify_contactless_card(&mut card, &parsed(organization_file())),
+                Ok(None)
+            );
+            assert!(
+                card.awaiting_org_pin1_probe,
+                "no organizational PIN 1 probe should follow a non-6A88 CAN refusal"
+            );
+        }
+    }
+
+    #[test]
+    fn generic_tr03110_pin_card_without_fineid_puk_reference_names_no_kind() {
+        for puk_status in [
+            SW_REFERENCE_NOT_FOUND,
+            StatusWord::ReferenceDataInvalidated,
+            SW_DEACTIVATED,
+        ] {
+            let mut card = PlainFront {
+                file: organization_file(),
+                plain: Vec::new(),
+                can_status: SW_REFERENCE_NOT_FOUND,
+                org_pin1_probe_status: StatusWord::Success,
+                org_puk_probe_status: puk_status,
+                awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
+                inner: Script::default(),
+            };
+            assert_eq!(
+                classify_contactless_card(&mut card, &parsed(organization_file())),
+                Ok(None)
+            );
+            let (outcome, card) = organization_verify_pin1(card, SYNTHETIC_PIN1.to_vec());
+            assert_eq!(outcome, Err(AuthenticationSignFailure::PaceRejected));
+            assert_eq!(card.sent(INS_GENERAL_AUTHENTICATE), 0);
+        }
+    }
+
+    #[test]
+    fn recognized_organization_pin1_states_classify_as_organization() {
+        const LAST_TRY: u8 = 1;
+        for state in [
+            StatusWord::Success,
+            retries(LAST_TRY),
+            SW_DEACTIVATED,
+            StatusWord::AuthenticationBlocked,
+            StatusWord::ReferenceDataInvalidated,
+        ] {
+            let mut card = PlainFront {
+                file: organization_file(),
+                plain: Vec::new(),
+                can_status: SW_REFERENCE_NOT_FOUND,
+                org_pin1_probe_status: state,
+                org_puk_probe_status: StatusWord::Success,
+                awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
+                inner: Script::default(),
+            };
+            assert_eq!(
+                classify_contactless_card(&mut card, &parsed(organization_file())),
+                Ok(Some(ContactlessCardKind::Organization))
+            );
+        }
+    }
+
+    #[test]
+    fn non_empty_mse_response_body_is_rejected_as_transport_fault() {
+        use super::CardClassificationFailure;
+
+        struct NonEmptyMseCard;
+
+        impl CardTransport for NonEmptyMseCard {
+            type Error = String;
+
+            fn transmit(
+                &mut self,
+                _command: &CommandApdu,
+            ) -> Result<TransportOutcome, Self::Error> {
+                Ok(TransportOutcome::Response(answer(vec![DIGEST_FILL])))
+            }
+
+            fn transmit_credential(
+                &mut self,
+                _command: CredentialCommand,
+            ) -> Result<TransportOutcome, Self::Error> {
+                Err("no credential".to_owned())
+            }
+        }
+
+        assert_eq!(
+            classify_contactless_card(&mut NonEmptyMseCard, &parsed(organization_file())),
+            Err(CardClassificationFailure::Transport)
+        );
     }
 
     #[test]
