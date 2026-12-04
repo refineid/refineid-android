@@ -12,7 +12,6 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -35,6 +34,7 @@ import fi.refineid.android.core.Pin1Retention
 import fi.refineid.android.core.Pin1Submission
 import fi.refineid.android.core.Pin1VerificationResult
 import fi.refineid.android.diagnostics.AppTrace
+import fi.refineid.android.ui.ScreenSecurity
 import fi.refineid.android.usb.CardPresence
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -83,9 +83,7 @@ internal class PasskeyCeremonyActivity : Activity() {
             finish()
             return
         }
-        if (!BuildConfig.DEBUG) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        ScreenSecurity.configureWindow(window)
         window.decorView.importantForAutofill =
             View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         window.decorView.importantForContentCapture =

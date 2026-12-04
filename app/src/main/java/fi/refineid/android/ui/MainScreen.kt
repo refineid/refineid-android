@@ -79,7 +79,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
 import fi.refineid.android.BuildConfig
 import fi.refineid.android.R
@@ -1275,7 +1274,7 @@ private fun ReadCardNfcDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(securePolicy = ScreenSecurity.dialogPolicy),
         title = {
             Text(
                 text = stringResource(R.string.read_identity_card),
@@ -1343,7 +1342,7 @@ private fun NfcCardTapDialog(
             DialogProperties(
                 dismissOnBackPress = true,
                 dismissOnClickOutside = false,
-                securePolicy = SecureFlagPolicy.SecureOn,
+                securePolicy = ScreenSecurity.dialogPolicy,
             ),
     ) {
         Card(
@@ -1420,7 +1419,7 @@ private fun ReaderCanDialog(
                 onDismiss()
             }
         },
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(securePolicy = ScreenSecurity.dialogPolicy),
         title = {
             Text(
                 text = stringResource(R.string.access_number_required),
