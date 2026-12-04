@@ -231,6 +231,7 @@ internal fun BrowserScreen(
     onClose: () -> Unit,
 ) {
     val nfcCard = NfcCardAnswer(nfcCardKind, nfcCardProblem)
+    AllowBrowserRotation()
     val page = remember { BrowserPageState() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val isActive = remember { AtomicBoolean(true) }
