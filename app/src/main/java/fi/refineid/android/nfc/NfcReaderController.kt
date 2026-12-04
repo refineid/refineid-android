@@ -1396,15 +1396,23 @@ internal class NfcReaderController(
      * Dismiss the present-card prompt without forgetting anything: the
      * reader keeps listening and the stored access number stays.
      */
-    fun cancelAuthenticationPreparation() {
+    fun cancelAuthenticationPreparation(onCleared: () -> Unit = {}) {
         checkMainThread()
         probeGeneration += 1
         cancelAwaitingCard()
-        probeExecutor.execute(::closeActiveSession)
+        try {
+            probeExecutor.execute {
+                closeActiveSession()
+                mainHandler.post(onCleared)
+            }
+        } catch (_: RejectedExecutionException) {
+            onCleared()
+        }
         publish(
             NfcReaderSnapshot(
                 status = NfcReaderStatus.WAITING_FOR_CARD,
                 isPrimed = latestSnapshot.isPrimed,
+                cardDetails = latestSnapshot.cardDetails,
             ),
         )
     }

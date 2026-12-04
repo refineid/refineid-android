@@ -25,7 +25,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * `WebMessageListener`.
  *
  * Security boundaries:
- * - Both the script injection and the message listener are scoped to HTTPS origins.
+ * - WebView's `OriginMatcher` accepts `"*"` for arbitrary hosts (it rejects
+ *   scheme-only wildcard rules), so both the document-start script and the
+ *   Kotlin message listener strictly enforce top-level HTTPS origins
+ *   (`isMainFrame` and `sourceOrigin.scheme == "https"`).
  * - Only top-level frames (`isMainFrame == true`) are accepted; iframes are rejected.
  * - The relying party origin is taken exclusively from WebView's verified
  *   `sourceOrigin`, never from untrusted page JSON.
@@ -33,7 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object BrowserWebEidBridge {
     private const val JS_BRIDGE_NAME = "__refineidWebEid"
     private const val HTTPS_SCHEME = "https"
-    private const val HTTPS_ORIGIN_RULE = "https://*"
+    private const val ALL_ORIGINS_RULE = "*"
     private const val DEFAULT_HTTPS_PORT = 443
     private const val UNSPECIFIED_URI_PORT = -1
 
@@ -106,8 +109,7 @@ internal object BrowserWebEidBridge {
     ): Boolean {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                AppTrace.browserWebEidSupported(true)
-                val allowedOrigins = setOf(HTTPS_ORIGIN_RULE)
+                val allowedOrigins = setOf(ALL_ORIGINS_RULE)
                 val runtime = BridgeRuntime(coordinator, mainHandler, isActive)
                 val listener =
                     WebViewCompat.WebMessageListener { _, message, sourceOrigin, isMainFrame, replyProxy ->
@@ -126,6 +128,7 @@ internal object BrowserWebEidBridge {
                     listener,
                 )
                 WebViewCompat.addDocumentStartJavaScript(webView, DOCUMENT_START_SCRIPT, allowedOrigins)
+                AppTrace.browserWebEidSupported(true)
                 return true
             }
         }
