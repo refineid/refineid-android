@@ -25,7 +25,12 @@ Secrets and typed entry live in plain `remember` state, never in
 saved instance state.
 
 The main screen requests portrait, so a phone lying flat or tilted over
-a card no longer turns the screen on its own, in either direction. On
+a card no longer turns the screen on its own, in either direction. While
+the embedded browser is open, it releases that request to unspecified so
+the holder can rotate between portrait and landscape for sites that need
+a wider viewport, and restores the previous request when the browser
+closes; the configuration-change declaration keeps the WebView and any
+open prompt intact across the turn. On
 screens of 600 dp or wider running Android 16 or later the platform
 ignores that request and lays the screen out as it prefers, which is why
 the configuration-change declaration stays in place beside it; on older
