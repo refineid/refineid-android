@@ -22,6 +22,7 @@
     <string name="card_not_supported">Card not supported</string>
     <string name="can">Card Access Number (CAN)</string>
     <string name="sign_in">Sign in</string>
+    <string name="authenticate">Authenticate</string>
     <string name="unlock">Unlock</string>
     <string name="wrong_can" tools:ignore="Typos">Wrong CAN</string>
     <string name="access_number_required" tools:ignore="Typos">CAN required</string>

@@ -20,6 +20,7 @@
     <string name="card_not_supported">Kortet stöds inte</string>
     <string name="can">Kortets åtkomstkod (CAN)</string>
     <string name="sign_in">Logga in</string>
+    <string name="authenticate">Identifiera dig</string>
     <string name="unlock">Lås upp</string>
     <string name="wrong_can" tools:ignore="Typos">Fel CAN</string>
     <string name="access_number_required" tools:ignore="Typos">CAN krävs</string>

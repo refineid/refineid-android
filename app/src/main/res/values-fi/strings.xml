@@ -20,6 +20,7 @@
     <string name="card_not_supported">Korttia ei tueta</string>
     <string name="can">Kortin pääsykoodi (CAN)</string>
     <string name="sign_in">Kirjaudu</string>
+    <string name="authenticate">Tunnistaudu</string>
     <string name="unlock">Avaa</string>
     <string name="wrong_can" tools:ignore="Typos">Väärä CAN</string>
     <string name="access_number_required" tools:ignore="Typos">CAN vaaditaan</string>

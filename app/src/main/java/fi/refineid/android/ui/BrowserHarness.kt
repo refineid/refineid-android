@@ -446,7 +446,7 @@ private fun BrowserContent(
             val chooseFiles = rememberBrowserFileChooser()
             val chromeClient = remember(page, chooseFiles) { BrowserChromeClient(page, chooseFiles) }
             val desktopSiteController = remember { BrowserDesktopSiteController() }
-            var desktopSite by remember { mutableStateOf(false) }
+            var desktopSite by remember { mutableStateOf(true) }
             var liveWebView by remember { mutableStateOf<WebView?>(null) }
             val toggleDesktopSite: () -> Unit = {
                 val next = !desktopSite
@@ -757,7 +757,7 @@ private fun BrowserPinDialog(request: BrowserPinRequest) {
                             .testTag(UiAutomationIds.BROWSER_SIGN_ACTION),
                     enabled = !wasSubmitted && Pin1Submission.isComplete(pinState.text),
                 ) {
-                    Text(stringResource(R.string.sign))
+                    Text(stringResource(R.string.authenticate))
                 }
             }
         }

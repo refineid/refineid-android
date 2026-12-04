@@ -20,6 +20,7 @@
     <string name="card_not_supported">Kaarti ei toetata</string>
     <string name="can">Kaardi juurdepääsunumber (CAN)</string>
     <string name="sign_in">Logi sisse</string>
+    <string name="authenticate">Tuvasta</string>
     <string name="unlock">Ava</string>
     <string name="wrong_can" tools:ignore="Typos">Vale CAN</string>
     <string name="access_number_required" tools:ignore="Typos">CAN on nõutav</string>
