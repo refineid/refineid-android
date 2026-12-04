@@ -35,7 +35,9 @@ use crate::card_management::{
 use crate::card_transport::CardExchangeLevel;
 use crate::card_transport::{AndroidCardTransport, SingleBlockExchange};
 use crate::certificate_validity::validity_start_epoch_seconds;
-use crate::organization_card::{ContactlessCardKind, contactless_card_kind};
+use crate::organization_card::{
+    CardClassificationFailure, ContactlessCardKind, classify_contactless_card,
+};
 use crate::pin_status::{PinPreflight, PinPreflightFailure, probe_pin_preflight};
 use crate::qualified_signer::{
     QualifiedCertificateSource, QualifiedSignFailure, QualifiedSignature,
@@ -135,24 +137,22 @@ pub(crate) fn read_on_card_ca_certificates<T: CardTransport + Pkcs15Ops>(secure:
     if get_last_read_root_ca().is_some() && get_last_read_intermediate_ca().is_some() {
         return;
     }
-    let mut read_any = false;
     if get_last_read_root_ca().is_none()
         && let Ok(cert) = secure.read_certificate(CertSlot::RootCa)
         && let Ok(root_ca) = RootCaCertificate::from_unvalidated(cert)
     {
         set_last_read_root_ca(Some(root_ca));
-        read_any = true;
     }
     if get_last_read_intermediate_ca().is_none()
         && let Ok(cert) = secure.read_certificate(CertSlot::IssuingCaEcc)
         && let Ok(inter_ca) = IntermediateCaCertificate::from_unvalidated(cert)
     {
         set_last_read_intermediate_ca(Some(inter_ca));
-        read_any = true;
     }
-    if read_any {
-        let _ = secure.select_pkcs15_application();
-    }
+    // `read_certificate` for RootCa / IssuingCaEcc selects the MF before
+    // trying the EF, so restore the PKCS#15 application even when neither
+    // FINEID CA file is present (e.g., on EstEID 2025).
+    let _ = secure.select_pkcs15_application();
 }
 
 /// The command of a CA certificate read that the card answered last.
@@ -720,16 +720,24 @@ fn open_secure_channel<Exchange: SingleBlockExchange>(
             return Err((transport.into_exchange(), failure));
         }
     };
-    match contactless_card_kind(&card_access) {
-        Some(ContactlessCardKind::Personal) => {}
-        Some(ContactlessCardKind::Organization) => {
+    match classify_contactless_card(&mut transport, &card_access) {
+        Ok(Some(ContactlessCardKind::Personal)) => {}
+        Ok(Some(ContactlessCardKind::Organization)) => {
             return Err((
                 transport.into_exchange(),
                 SecureChannelFailure::OrganizationCard,
             ));
         }
-        None => {
+        Ok(None) => {
             return Err((transport.into_exchange(), SecureChannelFailure::UnknownCard));
+        }
+        Err(failure) => {
+            let mapped = match failure {
+                CardClassificationFailure::CardUnavailable => SecureChannelFailure::CardUnavailable,
+                CardClassificationFailure::Transport => SecureChannelFailure::Transport,
+                CardClassificationFailure::Bridge => SecureChannelFailure::Bridge,
+            };
+            return Err((transport.into_exchange(), mapped));
         }
     }
     // Every channel here is opened by the CAN, so the PIN commands on it
@@ -1084,15 +1092,20 @@ mod tests {
     }
 
     /// Answers EF.CardAccess with `file`, in the clear, and records every
-    /// block; `MSE:Set AT` is refused so nothing goes further.
+    /// block. `MSE:Set AT` answers according to `can_status` and
+    /// `org_pin1_status`; `GENERAL AUTHENTICATE` is refused so the test stops
+    /// at the first handshake round.
     struct CardAccessExchange {
         file: Vec<u8>,
+        can_status: [u8; 2],
+        org_pin1_status: [u8; 2],
         blocks: Vec<Vec<u8>>,
     }
 
     const INS_SELECT: u8 = 0xA4;
     const INS_READ_BINARY: u8 = 0xB0;
     const INS_MSE: u8 = 0x22;
+    const INS_GENERAL_AUTHENTICATE: u8 = 0x86;
     const INS_INDEX: usize = 1;
     const P1_INDEX: usize = 2;
     const P2_INDEX: usize = 3;
@@ -1100,6 +1113,7 @@ mod tests {
     const SW_SUCCESS: [u8; 2] = StatusWord::Success.as_u16().to_be_bytes();
     const SW_REFERENCE_NOT_FOUND: [u8; 2] =
         StatusWord::ReferenceDataNotFound.as_u16().to_be_bytes();
+    const SW_FILE_NOT_FOUND: [u8; 2] = StatusWord::FileNotFound.as_u16().to_be_bytes();
     const TAG_OID: u8 = 0x06;
     const TAG_INTEGER: u8 = 0x02;
     const TAG_SEQUENCE: u8 = 0x30;
@@ -1109,6 +1123,8 @@ mod tests {
     const ID_PACE_GM_256: [u8; 10] = [0x04, 0x00, 0x7F, 0x00, 0x07, 0x02, 0x02, 0x04, 0x02, 0x04];
     /// Password-reference object naming the CAN (BSI TR-03110-3 section B.14.1).
     const MSE_NAMES_CAN: [u8; 3] = [0x83, 0x01, 0x02];
+    /// Password-reference object naming organizational PIN 1 (FINEID S4-2 v4.0 section 4.2).
+    const MSE_NAMES_ORG_PIN1: [u8; 3] = [0x83, 0x01, 0x03];
 
     impl SingleBlockExchange for CardAccessExchange {
         fn exchange_public(&mut self, block: &[u8]) -> SingleExchangeOutcome {
@@ -1123,6 +1139,20 @@ mod tests {
                     reply.extend_from_slice(self.file.get(offset..end).unwrap_or_default());
                     reply.extend_from_slice(&SW_SUCCESS);
                 }
+                INS_MSE
+                    if block
+                        .windows(MSE_NAMES_CAN.len())
+                        .any(|w| w == MSE_NAMES_CAN) =>
+                {
+                    reply.extend_from_slice(&self.can_status);
+                }
+                INS_MSE
+                    if block
+                        .windows(MSE_NAMES_ORG_PIN1.len())
+                        .any(|w| w == MSE_NAMES_ORG_PIN1) =>
+                {
+                    reply.extend_from_slice(&self.org_pin1_status);
+                }
                 _ => reply.extend_from_slice(&SW_REFERENCE_NOT_FOUND),
             }
             SingleExchangeOutcome::Response(reply)
@@ -1135,6 +1165,14 @@ mod tests {
     }
 
     fn card_access_exchange(domain: refineid_pace::PaceDomain) -> CardAccessExchange {
+        card_access_exchange_with_statuses(domain, SW_REFERENCE_NOT_FOUND, SW_SUCCESS)
+    }
+
+    fn card_access_exchange_with_statuses(
+        domain: refineid_pace::PaceDomain,
+        can_status: [u8; 2],
+        org_pin1_status: [u8; 2],
+    ) -> CardAccessExchange {
         let mut fields = refineid_ber::BerEncoder::default();
         fields
             .push_tlv(TAG_OID, ID_PACE_GM_256)
@@ -1148,6 +1186,8 @@ mod tests {
         let info = refineid_ber::tlv(TAG_SEQUENCE, fields.finish()).expect("PACEInfo encodes");
         CardAccessExchange {
             file: refineid_ber::tlv(TAG_SET, info).expect("the SET encodes"),
+            can_status,
+            org_pin1_status,
             blocks: Vec::new(),
         }
     }
@@ -1160,8 +1200,16 @@ mod tests {
             .collect()
     }
 
+    fn sent_general_authenticate(exchange: &CardAccessExchange) -> Vec<&Vec<u8>> {
+        exchange
+            .blocks
+            .iter()
+            .filter(|block| block[INS_INDEX] == INS_GENERAL_AUTHENTICATE)
+            .collect()
+    }
+
     #[test]
-    fn a_can_is_never_named_to_an_organization_card() {
+    fn a_can_handshake_never_starts_against_an_organization_card() {
         for domain in [
             refineid_pace::PaceDomain::NistP384,
             refineid_pace::PaceDomain::NistP256,
@@ -1175,8 +1223,31 @@ mod tests {
                 ContactlessOpenOutcome::Failure(CertificateReadFailure::OrganizationCard)
             ));
             assert!(
-                sent_mse(&exchange).is_empty(),
-                "no MSE:Set AT names the CAN"
+                sent_general_authenticate(&exchange).is_empty(),
+                "no PACE GENERAL AUTHENTICATE starts against an organization card"
+            );
+        }
+    }
+
+    #[test]
+    fn an_estonian_nist_card_accepting_can_starts_can_pace() {
+        for domain in [
+            refineid_pace::PaceDomain::NistP384,
+            refineid_pace::PaceDomain::NistP256,
+        ] {
+            let exchange =
+                card_access_exchange_with_statuses(domain, SW_SUCCESS, SW_REFERENCE_NOT_FOUND);
+            let (outcome, exchange) = contactless_connect(
+                AndroidCardTransport::new(exchange, CardExchangeLevel::Apdu),
+                SYNTHETIC_CAN_DIGITS.to_vec(),
+            );
+            assert!(matches!(
+                outcome,
+                ContactlessOpenOutcome::Failure(CertificateReadFailure::PaceRejected)
+            ));
+            assert!(
+                !sent_general_authenticate(&exchange).is_empty(),
+                "NIST personal card proceeds to CAN PACE handshake"
             );
         }
     }
@@ -1205,7 +1276,7 @@ mod tests {
     }
 
     #[test]
-    fn a_card_naming_no_kind_is_sent_no_password() {
+    fn a_card_naming_no_kind_starts_no_pace_handshake() {
         let mut exchange = card_access_exchange(refineid_pace::PaceDomain::NistP384);
         let info = exchange.file.clone();
         let mixed: Vec<u8> = [
@@ -1225,7 +1296,58 @@ mod tests {
             outcome,
             ContactlessOpenOutcome::Failure(CertificateReadFailure::Rejected)
         ));
-        assert!(sent_mse(&exchange).is_empty());
+        assert!(sent_general_authenticate(&exchange).is_empty());
+    }
+
+    #[test]
+    fn read_on_card_ca_certificates_restores_pkcs15_when_ca_files_are_absent() {
+        use refineid_pkcs15::PKCS15_AID;
+
+        use super::{
+            read_on_card_ca_certificates, set_last_read_intermediate_ca, set_last_read_root_ca,
+        };
+
+        /// ISO/IEC 7816-4 P1=00: select MF, DF or EF by file identifier.
+        const P1_SELECT_BY_FID: u8 = 0x00;
+
+        struct AbsentCaExchange {
+            commands: Vec<Vec<u8>>,
+        }
+
+        impl SingleBlockExchange for AbsentCaExchange {
+            fn exchange_public(&mut self, block: &[u8]) -> SingleExchangeOutcome {
+                self.commands.push(block.to_vec());
+                let reply = if block.windows(PKCS15_AID.len()).any(|w| w == PKCS15_AID)
+                    || block.get(P1_INDEX) == Some(&P1_SELECT_BY_FID)
+                {
+                    // SELECT PKCS#15 AID or SELECT MF succeeds; EF.4334/EF.4336 absent.
+                    SW_SUCCESS.to_vec()
+                } else {
+                    SW_FILE_NOT_FOUND.to_vec()
+                };
+                SingleExchangeOutcome::Response(reply)
+            }
+
+            fn exchange_credential(&mut self, _block: &[u8]) -> SingleExchangeOutcome {
+                SingleExchangeOutcome::NoCard
+            }
+        }
+
+        set_last_read_root_ca(None);
+        set_last_read_intermediate_ca(None);
+        let mut transport = AndroidCardTransport::new(
+            AbsentCaExchange {
+                commands: Vec::new(),
+            },
+            CardExchangeLevel::Apdu,
+        );
+        read_on_card_ca_certificates(&mut transport);
+        let exchange = transport.into_exchange();
+        let last = exchange.commands.last().expect("at least one command sent");
+        assert!(
+            last.windows(PKCS15_AID.len()).any(|w| w == PKCS15_AID),
+            "PKCS#15 application must be re-selected even when on-card CA files are absent"
+        );
     }
 
     /// Synthetic ASCII stand-ins for the qualified-signature inputs.
@@ -1291,7 +1413,7 @@ mod tests {
             organization_card.err(),
             Some(AuthenticationSignFailure::Transport)
         );
-        assert!(sent_mse(&exchange).is_empty());
+        assert!(sent_general_authenticate(&exchange).is_empty());
 
         assert_eq!(
             sign_channel_failure(SecureChannelFailure::CardUnavailable),

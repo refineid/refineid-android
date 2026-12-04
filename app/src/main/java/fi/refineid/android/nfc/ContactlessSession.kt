@@ -372,6 +372,19 @@ internal class ContactlessSession(
     override fun probeCredentialHealth(readPinLengths: Boolean): CardManagementResult<CredentialHealth> {
         checkOwnerThread()
         check(!isClosed) { "contactless session is closed" }
+        if (heldSession && tagReachable { isoDep.isConnected }) {
+            val result =
+                NativeCardManagement.contactlessProbeCredentialHealthOnSession(
+                    readPinLengths = readPinLengths,
+                    exchange = NfcNativeBlockExchange(IsoDepCardChannel(isoDep)),
+                )
+            if (result is CardManagementResult.Failure) {
+                releaseHeldSession()
+                closeIsoDep()
+            }
+            return result
+        }
+        releaseHeldSession()
         if (!reconnect()) {
             return CardManagementResult.Failure(CardManagementFailure.CARD_UNAVAILABLE)
         }

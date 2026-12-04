@@ -17,11 +17,19 @@ on that probe can run on its channels.
 
 ## Decision
 
-- **The kind comes from EF.CardAccess, before any password.** Citizen cards list
-  brainpoolP384r1 alone; the organization card lists NIST P-256 and P-384 alone.
-  A file listing both families, or no generic-mapping suite, names no kind, and
-  no password goes to that card. The native boundary decides on every operation:
-  the UI's kind is a hint for what to ask, never the guard.
+- **The kind comes from EF.CardAccess and a counter-safe `MSE:Set AT` probe,
+  before any password.** FINEID citizen cards list brainpoolP384r1 alone and
+  classify as personal with no extra command. Cards listing NIST P-256 or
+  P-384 (alone or alongside Brainpool, covering both FINEID organization cards
+  and EstEID 2025 personal cards) are probed with one secret-free `MSE:Set AT`
+  naming the CAN password reference (`0x02`, BSI TR-03110-3 section B.14.1):
+  `9000` proves a personal card; a refusal on a NIST-only card is followed by
+  one secret-free `MSE:Set AT` naming organizational PIN 1 (`0x03`, FINEID
+  S4-2 v4.0 section 6), where a recognized PIN state (`9000`, `63Cx`, `6283`,
+  `6983`, `6984`) proves an organization card. Any other answer or a file
+  listing no generic-mapping suite names no kind, and no PACE handshake starts.
+  The native boundary decides on every operation: the UI's kind is a hint for
+  what to ask, never the guard.
 - **Each operation runs its own PACE with the credential it spends, and drops
   the field afterwards.** No channel is held, so no state outlives the operation
   and every signature carries a fresh presentation.
@@ -75,9 +83,11 @@ Grounded in `doc/security/stpa-rapp.md` in refineid-core. The controller is the
 phone's card session; its process model is which kind of card is in the field and
 what the card's counter reads.
 
-- UCA-1: a PIN is named to a citizen card's PACE, or a CAN to an organization
-  card's. CC-1: the native boundary reads EF.CardAccess on every operation and
-  names a password only to the kind it belongs to.
+- UCA-1: a PIN is named to a personal card's PACE, or a CAN handshake starts
+  against an organization card. CC-1: the native boundary reads EF.CardAccess
+  and, when NIST curves are listed, probes CAN (`0x02`) and organizational
+  PIN 1 (`0x03`) with counter-safe, secret-free `MSE:Set AT` on every
+  operation, starting a PACE handshake only for the kind the card proves.
 - UCA-2: a try is spent at the last two, or silently. CC-2: core's floor reads
   `MSE:Set AT` before the first `GENERAL AUTHENTICATE`; a refusal carrying no count
   has the counter read back; the holder sees the card's count.
