@@ -133,9 +133,11 @@ pub(crate) fn set_last_read_intermediate_ca(cert: Option<IntermediateCaCertifica
     }
 }
 
-pub(crate) fn read_on_card_ca_certificates<T: CardTransport + Pkcs15Ops>(secure: &mut T) {
+pub(crate) fn read_on_card_ca_certificates<T: CardTransport + Pkcs15Ops>(
+    secure: &mut T,
+) -> Result<(), CertificateReadFailure> {
     if get_last_read_root_ca().is_some() && get_last_read_intermediate_ca().is_some() {
-        return;
+        return Ok(());
     }
     if get_last_read_root_ca().is_none()
         && let Ok(cert) = secure.read_certificate(CertSlot::RootCa)
@@ -151,8 +153,9 @@ pub(crate) fn read_on_card_ca_certificates<T: CardTransport + Pkcs15Ops>(secure:
     }
     // `read_certificate` for RootCa / IssuingCaEcc selects the MF before
     // trying the EF, so restore the PKCS#15 application even when neither
-    // FINEID CA file is present (e.g., on EstEID 2025).
-    let _ = secure.select_pkcs15_application();
+    // FINEID CA file is present (e.g., on EstEID 2025). Propagate any
+    // restore failure so no subsequent PIN probe runs in the MF.
+    secure.select_pkcs15_application().map_err(map_pkcs15_error)
 }
 
 /// The command of a CA certificate read that the card answered last.
@@ -312,7 +315,9 @@ where
     if let Some((scheme, needs)) = activation_needs(secure, &certificate) {
         return ContactlessOpenOutcome::ActivationRequired(scheme, needs);
     }
-    read_on_card_ca_certificates(secure);
+    if let Err(failure) = read_on_card_ca_certificates(secure) {
+        return ContactlessOpenOutcome::Failure(failure);
+    }
     match probe_pin_preflight(secure, PinSlot::Pin1) {
         Ok(preflight) => ContactlessOpenOutcome::Ready(certificate, preflight),
         Err(failure) => ContactlessOpenOutcome::Failure(open_preflight_failure(failure)),
@@ -1125,6 +1130,8 @@ mod tests {
     const MSE_NAMES_CAN: [u8; 3] = [0x83, 0x01, 0x02];
     /// Password-reference object naming organizational PIN 1 (FINEID S4-2 v4.0 section 4.2).
     const MSE_NAMES_ORG_PIN1: [u8; 3] = [0x83, 0x01, 0x03];
+    /// Password-reference object naming organizational PUK (FINEID S4-2 v4.0 section 4.3).
+    const MSE_NAMES_ORG_PUK: [u8; 3] = [0x83, 0x01, 0x12];
 
     impl SingleBlockExchange for CardAccessExchange {
         fn exchange_public(&mut self, block: &[u8]) -> SingleExchangeOutcome {
@@ -1149,7 +1156,10 @@ mod tests {
                 INS_MSE
                     if block
                         .windows(MSE_NAMES_ORG_PIN1.len())
-                        .any(|w| w == MSE_NAMES_ORG_PIN1) =>
+                        .any(|w| w == MSE_NAMES_ORG_PIN1)
+                        || block
+                            .windows(MSE_NAMES_ORG_PUK.len())
+                            .any(|w| w == MSE_NAMES_ORG_PUK) =>
                 {
                     reply.extend_from_slice(&self.org_pin1_status);
                 }
@@ -1345,7 +1355,8 @@ mod tests {
             },
             CardExchangeLevel::Apdu,
         );
-        read_on_card_ca_certificates(&mut transport);
+        read_on_card_ca_certificates(&mut transport)
+            .expect("PKCS#15 re-select succeeds when CA files are absent");
         let exchange = transport.into_exchange();
         assert!(
             exchange.not_found_count >= 2,
@@ -1355,6 +1366,43 @@ mod tests {
         assert!(
             last.windows(PKCS15_AID.len()).any(|w| w == PKCS15_AID),
             "PKCS#15 application must be re-selected even when on-card CA files are absent"
+        );
+    }
+
+    #[test]
+    fn read_on_card_ca_certificates_propagates_pkcs15_restore_failure() {
+        use super::{
+            read_on_card_ca_certificates, set_last_read_intermediate_ca, set_last_read_root_ca,
+        };
+
+        const MF_FID: [u8; 2] = [0x3F, 0x00];
+
+        struct FailingRestoreExchange;
+
+        impl SingleBlockExchange for FailingRestoreExchange {
+            fn exchange_public(&mut self, block: &[u8]) -> SingleExchangeOutcome {
+                let selects_mf = block.get(INS_INDEX) == Some(&INS_SELECT)
+                    && block.windows(MF_FID.len()).any(|w| w == MF_FID);
+                let reply = if selects_mf {
+                    SW_SUCCESS.to_vec()
+                } else {
+                    SW_FILE_NOT_FOUND.to_vec()
+                };
+                SingleExchangeOutcome::Response(reply)
+            }
+
+            fn exchange_credential(&mut self, _block: &[u8]) -> SingleExchangeOutcome {
+                SingleExchangeOutcome::NoCard
+            }
+        }
+
+        set_last_read_root_ca(None);
+        set_last_read_intermediate_ca(None);
+        let mut transport =
+            AndroidCardTransport::new(FailingRestoreExchange, CardExchangeLevel::Apdu);
+        assert_eq!(
+            read_on_card_ca_certificates(&mut transport),
+            Err(CertificateReadFailure::Rejected)
         );
     }
 

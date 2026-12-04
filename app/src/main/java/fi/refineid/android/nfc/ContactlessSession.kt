@@ -374,10 +374,19 @@ internal class ContactlessSession(
         check(!isClosed) { "contactless session is closed" }
         if (heldSession && tagReachable { isoDep.isConnected }) {
             val result =
-                NativeCardManagement.contactlessProbeCredentialHealthOnSession(
-                    readPinLengths = readPinLengths,
-                    exchange = NfcNativeBlockExchange(IsoDepCardChannel(isoDep)),
-                )
+                try {
+                    NativeCardManagement.contactlessProbeCredentialHealthOnSession(
+                        readPinLengths = readPinLengths,
+                        exchange = NfcNativeBlockExchange(IsoDepCardChannel(isoDep)),
+                    )
+                } catch (
+                    @Suppress("TooGenericExceptionCaught")
+                    error: Throwable,
+                ) {
+                    releaseHeldSession()
+                    closeIsoDep()
+                    throw error
+                }
             if (result is CardManagementResult.Success) {
                 return result
             }

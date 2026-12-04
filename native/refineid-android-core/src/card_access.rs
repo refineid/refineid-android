@@ -162,6 +162,8 @@ mod tests {
     const MSE_PASSWORD_HEADER: [u8; 2] = [0x83, 0x01];
     /// Organizational PIN 1 reference (`0x03`, FINEID S4-2 v4.0 section 4.2).
     const PIN1_REF_ORGANIZATIONAL: u8 = 0x03;
+    /// Organizational PUK reference (`0x12`, FINEID S4-2 v4.0 section 4.3).
+    const PUK_REF_ORGANIZATIONAL: u8 = 0x12;
 
     /// A card before PACE: it refuses any SELECT of the MF as the
     /// organization card does on the phone (`6985`, then `6A87` by name),
@@ -263,7 +265,9 @@ mod tests {
                 }
                 INS_MSE => match Self::mse_password_ref(&bytes) {
                     Some(PASSWORD_REF_CAN) => status(self.can_status),
-                    Some(PIN1_REF_ORGANIZATIONAL) => status(self.org_pin1_status),
+                    Some(PIN1_REF_ORGANIZATIONAL | PUK_REF_ORGANIZATIONAL) => {
+                        status(self.org_pin1_status)
+                    }
                     _ => status(StatusWord::ReferenceDataNotFound),
                 },
                 _ => return Err("not expected before PACE".to_owned()),

@@ -144,6 +144,9 @@ fn mse_set_at<T: CardTransport>(
             | TransportOutcome::ProtocolDesync
             | TransportOutcome::Response(_) => CardClassificationFailure::Transport,
         })?;
+    if !response.body.is_empty() {
+        return Err(CardClassificationFailure::Transport);
+    }
     Ok(response.status_word())
 }
 
@@ -170,10 +173,12 @@ const fn is_recognized_org_pin_mse_status(status: StatusWord) -> bool {
 ///
 /// - `9000` identifies a card that accepts a CAN (`Personal`).
 /// - On a NIST-only card that answers `6A88` (`ReferenceDataNotFound`) to
-///   CAN, one counter-safe `MSE:Set AT` naming organizational PIN 1 (`0x03`,
-///   FINEID S4-2 v4.0 sections 4.2 and 6) identifies `Organization` when it
-///   answers with a recognized PIN state (`9000`, `63Cx`, `6283`, `6983`, or
-///   `6984`); any other answer yields `Ok(None)`.
+///   CAN, counter-safe `MSE:Set AT` probes name organizational PIN 1 (`0x03`)
+///   and the FINEID S4-2 organizational PUK (`0x12`, FINEID S4-2 v4.0
+///   sections 4.2, 4.3 and 6). Both must answer with a recognized PIN/PUK
+///   state (`9000`, `63Cx`, `6283`, `6983`, or `6984`) to identify
+///   `Organization`, distinguishing FINEID S4-2 cards from generic TR-03110-3
+///   PIN-based eID cards whose PUK reference is `0x04`.
 /// - Any other CAN refusal (`6982`, `6985`, `6988`, etc.) or a CAN refusal
 ///   on a mixed Brainpool + NIST card yields `Ok(None)` without probing PIN 1.
 pub(crate) fn classify_contactless_card<T: CardTransport>(
@@ -205,7 +210,11 @@ pub(crate) fn classify_contactless_card<T: CardTransport>(
         return Ok(None);
     }
     let org_pin1_status = mse_set_at(transport, suite, OrganizationCredential::Pin1.reference())?;
-    if is_recognized_org_pin_mse_status(org_pin1_status) {
+    if !is_recognized_org_pin_mse_status(org_pin1_status) {
+        return Ok(None);
+    }
+    let org_puk_status = mse_set_at(transport, suite, OrganizationCredential::Puk.reference())?;
+    if is_recognized_org_pin_mse_status(org_puk_status) {
         Ok(Some(ContactlessCardKind::Organization))
     } else {
         Ok(None)
@@ -527,17 +536,19 @@ pub(crate) fn organization_open<T: CardTransport>(
         );
     }
     let outcome = match read_authentication_certificate(&mut secure) {
-        Ok(certificate) => {
-            read_on_card_ca_certificates(&mut secure);
-            // Optional, so read last: a refused select of an absent file can
-            // leave another file current.
-            let qualified = read_organization_qualified_certificate(&mut secure);
-            OrganizationOpenOutcome::Ready {
-                certificate,
-                preflight,
-                qualified,
+        Ok(certificate) => match read_on_card_ca_certificates(&mut secure) {
+            Ok(()) => {
+                // Optional, so read last: a refused select of an absent file can
+                // leave another file current.
+                let qualified = read_organization_qualified_certificate(&mut secure);
+                OrganizationOpenOutcome::Ready {
+                    certificate,
+                    preflight,
+                    qualified,
+                }
             }
-        }
+            Err(failure) => OrganizationOpenOutcome::Unreadable(failure),
+        },
         Err(failure) => OrganizationOpenOutcome::Unreadable(failure),
     };
     (outcome, secure.into_inner())
@@ -994,7 +1005,9 @@ mod tests {
         plain: Vec<Vec<u8>>,
         can_status: StatusWord,
         org_pin1_probe_status: StatusWord,
+        org_puk_probe_status: StatusWord,
         awaiting_org_pin1_probe: bool,
+        awaiting_org_puk_probe: bool,
         inner: C,
     }
 
@@ -1005,7 +1018,9 @@ mod tests {
                 plain: Vec::new(),
                 can_status: SW_REFERENCE_NOT_FOUND,
                 org_pin1_probe_status: StatusWord::Success,
+                org_puk_probe_status: StatusWord::Success,
                 awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
                 inner,
             }
         }
@@ -1016,7 +1031,9 @@ mod tests {
                 plain: Vec::new(),
                 can_status: StatusWord::Success,
                 org_pin1_probe_status: SW_REFERENCE_NOT_FOUND,
+                org_puk_probe_status: SW_REFERENCE_NOT_FOUND,
                 awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
                 inner,
             }
         }
@@ -1027,7 +1044,9 @@ mod tests {
                 plain: Vec::new(),
                 can_status: SW_REFERENCE_NOT_FOUND,
                 org_pin1_probe_status: SW_REFERENCE_NOT_FOUND,
+                org_puk_probe_status: SW_REFERENCE_NOT_FOUND,
                 awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
                 inner,
             }
         }
@@ -1079,6 +1098,7 @@ mod tests {
             if plain && instruction == INS_MSE {
                 if Self::mse_password_ref(&bytes) == Some(PASSWORD_REF_CAN) {
                     self.awaiting_org_pin1_probe = self.can_status != StatusWord::Success;
+                    self.awaiting_org_puk_probe = false;
                     return Ok(TransportOutcome::Response(status(self.can_status)));
                 }
                 if self.awaiting_org_pin1_probe
@@ -1086,8 +1106,18 @@ mod tests {
                         == Some(OrganizationCredential::Pin1.reference())
                 {
                     self.awaiting_org_pin1_probe = false;
+                    self.awaiting_org_puk_probe = true;
                     return Ok(TransportOutcome::Response(status(
                         self.org_pin1_probe_status,
+                    )));
+                }
+                if self.awaiting_org_puk_probe
+                    && Self::mse_password_ref(&bytes)
+                        == Some(OrganizationCredential::Puk.reference())
+                {
+                    self.awaiting_org_puk_probe = false;
+                    return Ok(TransportOutcome::Response(status(
+                        self.org_puk_probe_status,
                     )));
                 }
             }
@@ -1275,7 +1305,9 @@ mod tests {
                 plain: Vec::new(),
                 can_status: can_refusal,
                 org_pin1_probe_status: StatusWord::Success,
+                org_puk_probe_status: StatusWord::Success,
                 awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
                 inner: Script::default(),
             };
             assert_eq!(
@@ -1287,6 +1319,24 @@ mod tests {
                 "no organizational PIN 1 probe should follow a non-6A88 CAN refusal"
             );
         }
+    }
+
+    #[test]
+    fn generic_tr03110_pin_card_without_fineid_puk_reference_names_no_kind() {
+        let mut card = PlainFront {
+            file: organization_file(),
+            plain: Vec::new(),
+            can_status: SW_REFERENCE_NOT_FOUND,
+            org_pin1_probe_status: StatusWord::Success,
+            org_puk_probe_status: SW_REFERENCE_NOT_FOUND,
+            awaiting_org_pin1_probe: false,
+            awaiting_org_puk_probe: false,
+            inner: Script::default(),
+        };
+        assert_eq!(
+            classify_contactless_card(&mut card, &parsed(organization_file())),
+            Ok(None)
+        );
     }
 
     #[test]
@@ -1304,7 +1354,9 @@ mod tests {
                 plain: Vec::new(),
                 can_status: SW_REFERENCE_NOT_FOUND,
                 org_pin1_probe_status: state,
+                org_puk_probe_status: StatusWord::Success,
                 awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
                 inner: Script::default(),
             };
             assert_eq!(
@@ -1312,6 +1364,36 @@ mod tests {
                 Ok(Some(ContactlessCardKind::Organization))
             );
         }
+    }
+
+    #[test]
+    fn non_empty_mse_response_body_is_rejected_as_transport_fault() {
+        use super::CardClassificationFailure;
+
+        struct NonEmptyMseCard;
+
+        impl CardTransport for NonEmptyMseCard {
+            type Error = String;
+
+            fn transmit(
+                &mut self,
+                _command: &CommandApdu,
+            ) -> Result<TransportOutcome, Self::Error> {
+                Ok(TransportOutcome::Response(answer(vec![DIGEST_FILL])))
+            }
+
+            fn transmit_credential(
+                &mut self,
+                _command: CredentialCommand,
+            ) -> Result<TransportOutcome, Self::Error> {
+                Err("no credential".to_owned())
+            }
+        }
+
+        assert_eq!(
+            classify_contactless_card(&mut NonEmptyMseCard, &parsed(organization_file())),
+            Err(CardClassificationFailure::Transport)
+        );
     }
 
     #[test]
