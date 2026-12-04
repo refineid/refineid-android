@@ -23,6 +23,8 @@ internal class BrowserAddress private constructor(
 
     companion object {
         private const val HTTPS_SCHEME = "https"
+        private const val LOOPBACK_SCHEME = "http"
+        private const val LOOPBACK_HOST = "localhost"
         private const val NO_PORT = -1
         private const val PORT_SEPARATOR = ':'
         private const val QUERY_SEPARATOR = '?'
@@ -31,8 +33,10 @@ internal class BrowserAddress private constructor(
         /**
          * The address [url] names, or null when [url] is not an HTTPS address
          * with a host, or names user information the bar would have to hide.
-         * The scheme is dropped because a holder never types it; the host is
-         * kept whole because it is part of the site's identity.
+         * The loopback name alone may be served without TLS, because the
+         * platform trusts it as this device. The scheme is dropped because a
+         * holder never types it; the host is kept whole because it is part of
+         * the site's identity.
          */
         fun of(url: String): BrowserAddress? {
             val uri =
@@ -41,7 +45,11 @@ internal class BrowserAddress private constructor(
                 } catch (_: URISyntaxException) {
                     return null
                 }
-            if (!HTTPS_SCHEME.equals(uri.scheme, ignoreCase = true)) return null
+            val secure = HTTPS_SCHEME.equals(uri.scheme, ignoreCase = true)
+            val loopback =
+                LOOPBACK_SCHEME.equals(uri.scheme, ignoreCase = true) &&
+                    LOOPBACK_HOST.equals(uri.host, ignoreCase = true)
+            if (!secure && !loopback) return null
             // Whatever sits before an @ is shown by a browser but answered by
             // the host, which is how an address bar lies about its site.
             if (uri.rawUserInfo != null) return null

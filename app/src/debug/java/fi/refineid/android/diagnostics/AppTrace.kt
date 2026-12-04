@@ -6,6 +6,7 @@ import fi.refineid.android.browser.BrowserSignatureStatus
 import fi.refineid.android.browser.WebEidAction
 import fi.refineid.android.browser.WebEidTraceOutcome
 import fi.refineid.android.core.AtrValidation
+import fi.refineid.android.core.AuthenticationSignFailure
 import fi.refineid.android.core.AuthenticationSigningAlgorithm
 import fi.refineid.android.core.AuthenticationSigningInputMode
 import fi.refineid.android.core.CardCaReadAnswer
@@ -26,6 +27,8 @@ import fi.refineid.android.core.QualifiedSigningAlgorithm
 import fi.refineid.android.nfc.NfcReaderStatus
 import fi.refineid.android.nfc.SignTapClaim
 import fi.refineid.android.nfc.SignTapFailure
+import fi.refineid.android.passkey.PasskeyCeremonyStep
+import fi.refineid.android.passkey.PasskeyRequestKind
 import fi.refineid.android.rapp.RappBleGattEvent
 import fi.refineid.android.rapp.RappBleGattProfile
 import fi.refineid.android.rapp.RappBleLinkFailure
@@ -642,6 +645,31 @@ internal object AppTrace {
     /** The WebAuthn level this browser is configured for. */
     fun browserWebAuthentication(support: BrowserWebAuthenticationSupport) {
         debug("browser:web-authentication configured=" + support)
+    }
+
+    /** The kind of passkey request Credential Manager delivered to the provider. */
+    fun passkeyAsked(kind: PasskeyRequestKind) {
+        debug("passkey:asked kind=" + kind)
+    }
+
+    /** Whether the caller Credential Manager named is one this provider serves. */
+    fun passkeyCallerTrusted(trusted: Boolean) {
+        debug("passkey:caller trusted=" + trusted)
+    }
+
+    /** The result the card's signing left, named by its case alone. */
+    fun passkeySignatureFailed(kind: AuthenticationSignFailure) {
+        debug("passkey:signature-failed kind=" + kind)
+    }
+
+    /** One ceremony step; a refusing step is written as an error line with its name only. */
+    fun passkeyStep(step: PasskeyCeremonyStep) {
+        if (step.isFailure) {
+            debug("passkey:error step=" + step)
+            DevErrorLog.report("passkey:ceremony-failed", step.toString())
+        } else {
+            debug("passkey:step=" + step)
+        }
     }
 
     fun browserWebEidSupported(supported: Boolean) {

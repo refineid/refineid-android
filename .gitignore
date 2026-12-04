@@ -71,3 +71,6 @@ traces/
 
 WHATSUP.md
 
+
+# Python bytecode from the test scripts
+__pycache__/

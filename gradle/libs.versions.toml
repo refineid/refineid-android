@@ -16,6 +16,7 @@ test-ext-junit = "1.3.0"
 test-runner = "1.7.0"
 test-uiautomator = "2.4.1"
 webkit = "1.14.0"
+credentials = "1.6.0"
 
 [libraries]
 androidx-activity = { module = "androidx.activity:activity", version.ref = "activity-compose" }
@@ -34,6 +35,10 @@ androidx-test-runner = { module = "androidx.test:runner", version.ref = "test-ru
 androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "test-uiautomator" }
 # The WebView's own settings, including whether it accepts WebAuthn.
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
+# Credential Manager: the passkey provider this app implements, and the client
+# the platform's CredentialDependency check requires on Android 13 and earlier.
+androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+androidx-credentials-play-services-auth = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
 junit = { module = "junit:junit", version.ref = "junit" }
 # The generated RAPP binding calls its Rust side through JNA. The aar
 # classifier is the Android build of the same library.

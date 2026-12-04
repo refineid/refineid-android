@@ -45,6 +45,7 @@
     <string name="pin_invalid">Vigane PIN</string>
     <string name="pin_refused">Kaart keeldus PIN-koodist</string>
     <string name="card_read_failed">Kaarti ei saanud lugeda</string>
+    <string name="passkey_algorithm_unsupported">Sait ei aktsepteeri kaardi allkirja</string>
     <string name="pair_computer">Kaugkasutus</string>
     <string name="section_identity">Identiteet</string>
     <string name="forget_identity">Unusta identiteet</string>

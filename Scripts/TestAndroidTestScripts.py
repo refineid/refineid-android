@@ -29,6 +29,13 @@ import time
 import traceback
 import unittest
 
+# Two login deadlines the script must honour independently of how many adb
+# calls one poll makes. A run's fixed startup cost cancels in their difference.
+LOGIN_DEADLINE_SECONDS = 0.25
+WIDER_LOGIN_DEADLINE_SECONDS = 2.25
+DEADLINE_DELTA_MIN_FRACTION = 0.5
+DEADLINE_DELTA_MAX_MULTIPLE = 2
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / 'Scripts'
 if str(SCRIPTS_DIR) not in sys.path:
@@ -480,10 +487,12 @@ class AndroidTestScriptsSuite(unittest.TestCase):
             self.assertLess(time.monotonic() - start, 0.5)
 
             # Missing switch during transient UI redraw must NEVER count as confirmed False.
-            # Use a deterministic clock and record successful XML reads so we prove the
-            # loop literally observed checked -> missing -> checked.
+            # The fake clock advances only on sleep, so the sequence of XML reads is exact
+            # while the last state ends the loop; each fake-adb call keeps a real-time
+            # budget wide enough that a slow process start cannot cost it a read.
             self.clear_logs()
             checked_xml = '<hierarchy><node resource-id="requesterRemoteUseSwitch" checked="true" bounds="[0,0][100,100]"/></hierarchy>'
+            unchecked_xml = '<hierarchy><node resource-id="requesterRemoteUseSwitch" checked="false" bounds="[0,0][100,100]"/></hierarchy>'
             switch_state = self.root / 'switch-disappear.json'
             ui_reads_log = self.root / 'ui-reads.log'
             switch_state.write_text(
@@ -491,7 +500,7 @@ class AndroidTestScriptsSuite(unittest.TestCase):
                     'emulator-5554': [
                         checked_xml,
                         '<hierarchy/>',
-                        checked_xml,
+                        unchecked_xml,
                     ],
                 }),
                 encoding='utf-8',
@@ -502,26 +511,26 @@ class AndroidTestScriptsSuite(unittest.TestCase):
             )
             os.environ.clear()
             os.environ.update(env)
+            switch_poll_seconds = 0.05
+            switch_timeout_seconds = 30.0
             fake_clock = [0.0]
             orig_monotonic = adb_ui.time.monotonic
             orig_sleep = adb_ui.time.sleep
             def step_monotonic() -> float:
                 return fake_clock[0]
             def step_sleep(secs: float) -> None:
-                fake_clock[0] += max(secs, 0.05)
+                fake_clock[0] += max(secs, switch_poll_seconds)
             adb_ui.time.monotonic = step_monotonic
             adb_ui.time.sleep = step_sleep
             try:
-                with self.assertRaises(adb_ui.AdbError) as ctx:
-                    adb_ui.set_switch(
-                        str(self.fake_adb),
-                        'emulator-5554',
-                        'requesterRemoteUseSwitch',
-                        False,
-                        timeout=0.10,
-                        poll_seconds=0.05,
-                    )
-                self.assertIn('did not turn false', str(ctx.exception))
+                adb_ui.set_switch(
+                    str(self.fake_adb),
+                    'emulator-5554',
+                    'requesterRemoteUseSwitch',
+                    False,
+                    timeout=switch_timeout_seconds,
+                    poll_seconds=switch_poll_seconds,
+                )
             finally:
                 adb_ui.time.monotonic = orig_monotonic
                 adb_ui.time.sleep = orig_sleep
@@ -531,10 +540,42 @@ class AndroidTestScriptsSuite(unittest.TestCase):
                 [
                     f'emulator-5554:{checked_xml}',
                     'emulator-5554:<hierarchy/>',
-                    f'emulator-5554:{checked_xml}',
+                    f'emulator-5554:{unchecked_xml}',
                 ],
-                msg=f'expected exact checked -> missing -> checked sequence, got: {observed_reads}',
+                msg=f'expected exact checked -> missing -> unchecked sequence, got: {observed_reads}',
             )
+
+            # A switch that never reports the wanted state must time out, not pass silently.
+            self.clear_logs()
+            stuck_state = self.root / 'switch-stuck.json'
+            stuck_state.write_text(
+                json.dumps({'emulator-5554': [checked_xml]}),
+                encoding='utf-8',
+            )
+            env = self.base_env(FAKE_UI_STATE=str(stuck_state))
+            os.environ.clear()
+            os.environ.update(env)
+            stuck_poll_seconds = 1.0
+            stuck_timeout_seconds = 4.0
+            fake_clock[0] = 0.0
+            def stuck_sleep(secs: float) -> None:
+                fake_clock[0] += max(secs, stuck_poll_seconds)
+            adb_ui.time.monotonic = step_monotonic
+            adb_ui.time.sleep = stuck_sleep
+            try:
+                with self.assertRaises(adb_ui.AdbError) as ctx:
+                    adb_ui.set_switch(
+                        str(self.fake_adb),
+                        'emulator-5554',
+                        'requesterRemoteUseSwitch',
+                        False,
+                        timeout=stuck_timeout_seconds,
+                        poll_seconds=stuck_poll_seconds,
+                    )
+                self.assertIn('did not turn false', str(ctx.exception))
+            finally:
+                adb_ui.time.monotonic = orig_monotonic
+                adb_ui.time.sleep = orig_sleep
 
             # launch_refineid and open_refineid must fail immediately on zero-exit `Error:` from am start.
             self.clear_logs()
@@ -1305,24 +1346,49 @@ class AndroidTestScriptsSuite(unittest.TestCase):
         self.assertEqual(ok_run.stdout.splitlines()[-1], 'client-certificate signature succeeded')
 
         # Absolute deadline must not be multiplied across dump/cat/phone/logcat calls.
+        # One run's startup cost is fixed and dominant on a slow host, so compare two
+        # deadlines: the difference must follow the deadline, not the number of calls.
         slow_ui = self.root / 'login-slow-ui.json'
-        write_browser_ui_state(
-            slow_ui,
-            '<hierarchy><node resource-id="browserView" bounds="[0,0][100,100]"/></hierarchy>',
+
+        def run_with_deadline(deadline_seconds: float):
+            # The fake adb consumes one snapshot per dump, so each run starts
+            # from the same preamble.
+            write_browser_ui_state(
+                slow_ui,
+                '<hierarchy><node resource-id="browserView" bounds="[0,0][100,100]"/></hierarchy>',
+            )
+            start = time.monotonic()
+            run = self.run_py(
+                'rapp-tablet-browser-login.py',
+                FAKE_UI_STATE=str(slow_ui),
+                FAKE_ADB_LOGCAT='',
+                FAKE_ADB_SLEEP_DUMP='0.04',
+                REFINEID_LOGIN_TIMEOUT_SECONDS=str(deadline_seconds),
+                REFINEID_UI_POLL_SECONDS='0.01',
+            )
+            return run, time.monotonic() - start
+
+        narrow_run, narrow_elapsed = run_with_deadline(LOGIN_DEADLINE_SECONDS)
+        self.assertNotEqual(narrow_run.returncode, 0)
+        self.assertIn('no handshake outcome', narrow_run.stderr)
+        wide_run, wide_elapsed = run_with_deadline(WIDER_LOGIN_DEADLINE_SECONDS)
+        self.assertNotEqual(wide_run.returncode, 0)
+        self.assertIn('no handshake outcome', wide_run.stderr)
+        deadline_delta = WIDER_LOGIN_DEADLINE_SECONDS - LOGIN_DEADLINE_SECONDS
+        observed_delta = wide_elapsed - narrow_elapsed
+        self.assertGreaterEqual(
+            observed_delta,
+            deadline_delta * DEADLINE_DELTA_MIN_FRACTION,
+            msg=f'the wider deadline did not wait for it: {observed_delta:.2f}s',
         )
-        start = time.monotonic()
-        timed_out = self.run_py(
-            'rapp-tablet-browser-login.py',
-            FAKE_UI_STATE=str(slow_ui),
-            FAKE_ADB_LOGCAT='',
-            FAKE_ADB_SLEEP_DUMP='0.04',
-            REFINEID_LOGIN_TIMEOUT_SECONDS='0.25',
-            REFINEID_UI_POLL_SECONDS='0.01',
+        self.assertLess(
+            observed_delta,
+            deadline_delta * DEADLINE_DELTA_MAX_MULTIPLE,
+            msg=(
+                'the wider deadline added more than it costs once, so the deadline may '
+                f'be multiplied per call: {observed_delta:.2f}s'
+            ),
         )
-        elapsed = time.monotonic() - start
-        self.assertNotEqual(timed_out.returncode, 0)
-        self.assertIn('no handshake outcome', timed_out.stderr)
-        self.assertLess(elapsed, 2.5, msg=f'login deadline exceeded by too much: {elapsed:.2f}s')
 
     def test_start_and_stop_tablet_emulator_avd_binding_and_scoped_ownership_repair(self):
         self.assertTrue(START_EMU.same_ipv4_network('192.0.2.10', '255.255.255.0', '192.0.2.42'))

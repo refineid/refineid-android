@@ -148,65 +148,6 @@ private fun rememberBrowserCoordinator(
     }
 
 @Composable
-private fun rememberBrowserWebEidCoordinator(
-    cardService: AuthenticationCardService,
-    coordinator: BrowserPinCoordinator,
-    originAuthority: BrowserOriginAuthority,
-    isActive: AtomicBoolean,
-    mainHandler: Handler,
-    nfcStatus: NfcReaderStatus?,
-    onPrepareAuthentication: ((() -> Unit, () -> Unit) -> Unit)?,
-    onUnlockNeeded: (BrowserCardUnlockRequest) -> Unit,
-    onConsentNeeded: (BrowserCertConsentRequest) -> Unit,
-): BrowserWebEidCoordinator {
-    val currentNfcStatus by rememberUpdatedState(nfcStatus)
-    val currentPrepareAuthentication by rememberUpdatedState(onPrepareAuthentication)
-    return remember(cardService, coordinator) {
-        BrowserWebEidCoordinator(
-            cardService = cardService,
-            signatureOperation = coordinator,
-            originAuthority = originAuthority,
-            appVersionUri = WebEidProtocol.APP_VERSION_URI_PREFIX + BuildConfig.VERSION_NAME,
-            onConsentNeeded = { origin, proceed, cancel ->
-                val request = BrowserCertConsentRequest(origin = origin, proceed = proceed, cancel = cancel)
-                if (!isActive.get()) {
-                    request.cancel()
-                } else if (Looper.myLooper() == Looper.getMainLooper()) {
-                    onConsentNeeded(request)
-                } else {
-                    mainHandler.post {
-                        if (isActive.get()) onConsentNeeded(request) else request.cancel()
-                    }
-                }
-            },
-            onCardNeeded = { retry, giveUp ->
-                if (currentNfcStatus == null) {
-                    giveUp()
-                } else {
-                    val request = BrowserCardUnlockRequest(retry = retry, giveUp = giveUp)
-                    val dispatch = {
-                        val prepare = currentPrepareAuthentication
-                        if (!isActive.get()) {
-                            request.giveUp()
-                        } else if (prepare != null) {
-                            prepare({ request.retry() }, { request.giveUp() })
-                        } else {
-                            onUnlockNeeded(request)
-                        }
-                    }
-                    if (Looper.myLooper() == Looper.getMainLooper()) {
-                        dispatch()
-                    } else {
-                        mainHandler.post(dispatch)
-                    }
-                }
-            },
-            onTrace = AppTrace::browserWebEidCompleted,
-        )
-    }
-}
-
-@Composable
 private fun rememberBrowserWebViewClient(
     cardService: AuthenticationCardService,
     coordinator: BrowserPinCoordinator,
@@ -505,7 +446,7 @@ private fun BrowserContent(
             val chromeClient = remember(page, chooseFiles) { BrowserChromeClient(page, chooseFiles) }
             var liveWebView by remember { mutableStateOf<WebView?>(null) }
             val navigate: (String) -> Unit = { typed ->
-                val destination = normalizeHttpsUrl(typed)
+                val destination = normalizePageUrl(typed)
                 if (destination != null) {
                     liveWebView?.loadUrl(destination)
                 } else {
@@ -945,7 +886,7 @@ private class RefineIdWebViewClient(
         view: WebView,
         request: WebResourceRequest,
     ): Boolean {
-        val isBlocked = !request.url.isHttps()
+        val isBlocked = !(request.url.isHttps() || request.url.isLoopbackHttp())
         if (isBlocked) {
             AppTrace.browserNavigationBlocked()
         }
@@ -1145,8 +1086,20 @@ private fun WebView.configureFullFeaturedBrowser() {
 
 private fun Uri.isHttps(): Boolean = scheme.equals(HTTPS_SCHEME, ignoreCase = true)
 
-/** Accept holder input as an HTTPS destination, or refuse it. */
-private fun normalizeHttpsUrl(input: String): String? {
+/**
+ * The loopback name answered by this device, which the platform trusts without
+ * TLS. It is reached only in a development build, where a local forward serves
+ * the page; a shipped build loads HTTPS alone.
+ */
+private fun Uri.isLoopbackHttp(): Boolean =
+    BuildConfig.DEBUG &&
+        scheme.equals(LOOPBACK_SCHEME, ignoreCase = true) &&
+        LOOPBACK_HOST.equals(host, ignoreCase = true) &&
+        userInfo == null &&
+        !toString().contains(BACKSLASH)
+
+/** Accept holder input as an HTTPS destination, or the loopback name, and refuse anything else. */
+private fun normalizePageUrl(input: String): String? {
     val candidate = input.trim()
     if (candidate.isEmpty()) {
         return null
@@ -1158,10 +1111,20 @@ private fun normalizeHttpsUrl(input: String): String? {
             HTTPS_SCHEME + SCHEME_SEPARATOR + candidate
         }
     val uri = withScheme.toUri()
-    return withScheme.takeIf { uri.isHttps() && !uri.host.isNullOrEmpty() }
+    // A backslash is read as a path separator by the renderer and as an ordinary
+    // character here, and user information before an @ names no site.
+    return withScheme.takeIf {
+        (uri.isHttps() || uri.isLoopbackHttp()) &&
+            !uri.host.isNullOrEmpty() &&
+            uri.userInfo == null &&
+            !withScheme.contains(BACKSLASH)
+    }
 }
 
 private const val HTTPS_SCHEME = "https"
+private const val LOOPBACK_SCHEME = "http"
+private const val LOOPBACK_HOST = "localhost"
+private const val BACKSLASH = '\\'
 private const val SCHEME_SEPARATOR = "://"
 private val UNLOCK_DIALOG_PADDING = 24.dp
 private val UNLOCK_DIALOG_SPACING = 14.dp

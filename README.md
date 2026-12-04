@@ -94,7 +94,8 @@ Detekt, ktlint, rustfmt, Clippy, ShellCheck, debug trace parameter hygiene
 (`verifyDebugTraceParameters`), release bytecode logging prohibition
 (`verifyReleaseNoLogging`), release cleartext-traffic prohibition
 (`verifyReleaseNetworkIsolation`, requiring `android:usesCleartextTraffic="false"`),
-and release native ABI parity (`verifyReleaseAbis`).
+release native ABI parity (`verifyReleaseAbis`), and agreement between each
+feature gate and the release manifest (`verifyReleaseFeatureGates`).
 
 ## Versioning
 

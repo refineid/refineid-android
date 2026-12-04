@@ -61,6 +61,21 @@ internal class BrowserAddressTest {
     }
 
     @Test
+    fun theLoopbackNameIsReachableWithoutTls() {
+        val address = BrowserAddress.of("http://localhost:8099/?auto=reg")
+
+        assertEquals("localhost:8099", address?.host)
+        assertEquals("/?auto=reg", address?.rest)
+    }
+
+    @Test
+    fun plainHttpIsRefusedAnywhereButLoopback() {
+        assertNull(BrowserAddress.of("http://127.0.0.1:8099/"))
+        assertNull(BrowserAddress.of("http://localhost.example.fi/"))
+        assertNull(BrowserAddress.of("http://localhost@example.fi/"))
+    }
+
+    @Test
     fun anythingButHttpsWithAHostIsRefused() {
         assertNull(BrowserAddress.of(""))
         assertNull(BrowserAddress.of("http://example.fi/"))
