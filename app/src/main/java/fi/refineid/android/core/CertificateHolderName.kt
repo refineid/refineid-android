@@ -28,9 +28,14 @@ internal object CertificateHolderName {
             null
         }
 
-    internal fun nameFromSubject(subject: X500Principal): String? {
+    internal fun commonName(subject: X500Principal): String? {
         val rfc2253 = subject.getName(X500Principal.RFC2253)
-        val cn = COMMON_NAME.find(rfc2253)?.groupValues?.get(1) ?: return null
+        val escaped = COMMON_NAME.find(rfc2253)?.groupValues?.get(1) ?: return null
+        return ESCAPED_CHARACTER.replace(escaped, "$1").takeIf { it.isNotEmpty() }
+    }
+
+    internal fun nameFromSubject(subject: X500Principal): String? {
+        val cn = commonName(subject) ?: return null
         return stripIdentifier(cn)
     }
 
@@ -57,6 +62,12 @@ internal object CertificateHolderName {
         }
 
     internal fun stripIdentifier(cn: String): String {
+        if (cn.contains(",")) {
+            val segments = commaSeparatedSegments(cn)
+            if (trailingIdentifier(segments) != null) {
+                return segments.dropLast(1).joinToString(" ")
+            }
+        }
         val tokens = cn.split(" ").filter { it.isNotBlank() }
         if (trailingIdentifier(tokens) != null) {
             return tokens.dropLast(1).joinToString(" ")
@@ -65,7 +76,16 @@ internal object CertificateHolderName {
     }
 
     /** The identifier a common name ends with, after at least one name token. */
-    internal fun trailingIdentifier(cn: String): String? = trailingIdentifier(cn.split(" ").filter { it.isNotBlank() })
+    internal fun trailingIdentifier(cn: String): String? {
+        if (cn.contains(",")) {
+            val segments = commaSeparatedSegments(cn)
+            trailingIdentifier(segments)?.let { return it }
+        }
+        return trailingIdentifier(cn.split(" ").filter { it.isNotBlank() })
+    }
+
+    private fun commaSeparatedSegments(cn: String): List<String> =
+        cn.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
     private fun trailingIdentifier(tokens: List<String>): String? {
         if (tokens.size < 2) return null
@@ -75,7 +95,9 @@ internal object CertificateHolderName {
     }
 
     private val IDENTIFIER_TOKEN = "[0-9A-Za-z]{6,12}".toRegex()
-    private val COMMON_NAME = "(?:^|,)\\s*CN=([^,]+)".toRegex()
+
+    /** An RFC 2253 commonName value, its backslash escapes kept. */
+    private val COMMON_NAME = "(?:^|,)\\s*CN=((?:[^,\\\\]|\\\\.)*)".toRegex()
 
     /** An RFC 2253 organizationName value, its backslash escapes kept. */
     private val ORGANIZATION_NAME = "(?:^|,)\\s*O=((?:[^,\\\\]|\\\\.)*)".toRegex()

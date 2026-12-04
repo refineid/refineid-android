@@ -86,7 +86,13 @@ internal class NfcReaderController(
     private var primedCardStored = primedCanStore.isPrimed()
 
     @Volatile
-    private var rememberedHolderName: String? = if (primedCardStored) primedCanStore.readHolderName() else null
+    private var rememberedHolderName: String? =
+        if (primedCardStored) {
+            primedCanStore.readAuthCertificateDer()?.let(CertificateHolderName::lineFromDer)
+                ?: primedCanStore.readHolderName()
+        } else {
+            null
+        }
 
     @Volatile
     private var rememberedDetails: PersonCardDetails? =
@@ -1080,7 +1086,7 @@ internal class NfcReaderController(
             primedCardStored = true
             AppTrace.nfcPrimedMinted()
         } else if (primedCardStored) {
-            if (holderName != null && primedCanStore.readHolderName() == null) {
+            if (holderName != null) {
                 primedCanStore.writeHolderName(holderName)
             }
             primedCanStore.writeAuthCertificateDer(certDer)

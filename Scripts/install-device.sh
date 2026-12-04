@@ -133,7 +133,7 @@ if [[ -z "${device}" ]]; then
     fi
     device="${connected}"
   fi
-elif ! printf '%s\n' "${connected}" | grep -Fxq "${device}"; then
+elif ! grep -Fxq "${device}" <<< "${connected}"; then
   echo "target device is not online in 'adb devices'" >&2
   exit 1
 fi
