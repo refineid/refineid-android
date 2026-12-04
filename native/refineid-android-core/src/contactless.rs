@@ -1307,22 +1307,25 @@ mod tests {
             read_on_card_ca_certificates, set_last_read_intermediate_ca, set_last_read_root_ca,
         };
 
-        /// ISO/IEC 7816-4 P1=00: select MF, DF or EF by file identifier.
-        const P1_SELECT_BY_FID: u8 = 0x00;
+        /// MF file identifier (`3F00`, ISO/IEC 7816-4 section 7.1.1).
+        const MF_FID: [u8; 2] = [0x3F, 0x00];
 
         struct AbsentCaExchange {
             commands: Vec<Vec<u8>>,
+            not_found_count: usize,
         }
 
         impl SingleBlockExchange for AbsentCaExchange {
             fn exchange_public(&mut self, block: &[u8]) -> SingleExchangeOutcome {
                 self.commands.push(block.to_vec());
-                let reply = if block.windows(PKCS15_AID.len()).any(|w| w == PKCS15_AID)
-                    || block.get(P1_INDEX) == Some(&P1_SELECT_BY_FID)
-                {
-                    // SELECT PKCS#15 AID or SELECT MF succeeds; EF.4334/EF.4336 absent.
+                let selects_pkcs15 = block.get(INS_INDEX) == Some(&INS_SELECT)
+                    && block.windows(PKCS15_AID.len()).any(|w| w == PKCS15_AID);
+                let selects_mf = block.get(INS_INDEX) == Some(&INS_SELECT)
+                    && block.windows(MF_FID.len()).any(|w| w == MF_FID);
+                let reply = if selects_pkcs15 || selects_mf {
                     SW_SUCCESS.to_vec()
                 } else {
+                    self.not_found_count += 1;
                     SW_FILE_NOT_FOUND.to_vec()
                 };
                 SingleExchangeOutcome::Response(reply)
@@ -1338,11 +1341,16 @@ mod tests {
         let mut transport = AndroidCardTransport::new(
             AbsentCaExchange {
                 commands: Vec::new(),
+                not_found_count: 0,
             },
             CardExchangeLevel::Apdu,
         );
         read_on_card_ca_certificates(&mut transport);
         let exchange = transport.into_exchange();
+        assert!(
+            exchange.not_found_count >= 2,
+            "both absent FINEID CA files must be answered with 6A82"
+        );
         let last = exchange.commands.last().expect("at least one command sent");
         assert!(
             last.windows(PKCS15_AID.len()).any(|w| w == PKCS15_AID),

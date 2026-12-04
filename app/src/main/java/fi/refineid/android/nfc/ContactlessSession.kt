@@ -378,13 +378,20 @@ internal class ContactlessSession(
                     readPinLengths = readPinLengths,
                     exchange = NfcNativeBlockExchange(IsoDepCardChannel(isoDep)),
                 )
-            if (result is CardManagementResult.Failure) {
-                releaseHeldSession()
-                closeIsoDep()
+            if (result is CardManagementResult.Success) {
+                return result
             }
-            return result
+            releaseHeldSession()
+            closeIsoDep()
+            val failure = (result as CardManagementResult.Failure).kind
+            if (failure != CardManagementFailure.CARD_UNAVAILABLE &&
+                failure != CardManagementFailure.TRANSPORT_ERROR
+            ) {
+                return result
+            }
+        } else {
+            releaseHeldSession()
         }
-        releaseHeldSession()
         if (!reconnect()) {
             return CardManagementResult.Failure(CardManagementFailure.CARD_UNAVAILABLE)
         }

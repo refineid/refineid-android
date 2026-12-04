@@ -168,12 +168,14 @@ const fn is_recognized_org_pin_mse_status(status: StatusWord) -> bool {
 /// organization card) is probed with one counter-safe, secret-free `MSE:Set AT`
 /// naming `PASSWORD_REF_CAN` (`0x02`, BSI TR-03110-3 section B.14.1):
 ///
-/// - `9000` proves the card accepts a CAN (`Personal`).
-/// - On a NIST-only card that refuses CAN, one counter-safe `MSE:Set AT`
-///   naming organizational PIN 1 (`0x03`, FINEID S4-2 v4.0 section 6) proves
-///   `Organization` when it answers with a recognized PIN state (`9000`,
-///   `63Cx`, `6283`, `6983`, or `6984`); any other answer yields `Ok(None)`.
-/// - On a mixed Brainpool + NIST card that refuses CAN, returns `Ok(None)`.
+/// - `9000` identifies a card that accepts a CAN (`Personal`).
+/// - On a NIST-only card that answers `6A88` (`ReferenceDataNotFound`) to
+///   CAN, one counter-safe `MSE:Set AT` naming organizational PIN 1 (`0x03`,
+///   FINEID S4-2 v4.0 sections 4.2 and 6) identifies `Organization` when it
+///   answers with a recognized PIN state (`9000`, `63Cx`, `6283`, `6983`, or
+///   `6984`); any other answer yields `Ok(None)`.
+/// - Any other CAN refusal (`6982`, `6985`, `6988`, etc.) or a CAN refusal
+///   on a mixed Brainpool + NIST card yields `Ok(None)` without probing PIN 1.
 pub(crate) fn classify_contactless_card<T: CardTransport>(
     transport: &mut T,
     card_access: &CardAccess,
@@ -199,7 +201,7 @@ pub(crate) fn classify_contactless_card<T: CardTransport>(
     if can_status == StatusWord::Success {
         return Ok(Some(ContactlessCardKind::Personal));
     }
-    if lists_brainpool {
+    if lists_brainpool || can_status != StatusWord::ReferenceDataNotFound {
         return Ok(None);
     }
     let org_pin1_status = mse_set_at(transport, suite, OrganizationCredential::Pin1.reference())?;
@@ -1257,6 +1259,59 @@ mod tests {
         assert_eq!(outcome, Err(AuthenticationSignFailure::PaceRejected));
         assert_eq!(card.sent(INS_MSE), 0, "no PIN MSE:Set AT reached inner");
         assert_eq!(card.sent(INS_GENERAL_AUTHENTICATE), 0);
+    }
+
+    #[test]
+    fn non_6a88_can_refusal_stops_before_org_pin1_probe() {
+        const SW_SECURITY_NOT_SATISFIED: StatusWord = StatusWord::Other(0x6982);
+        const SW_SM_DATA_INCORRECT: StatusWord = StatusWord::Other(0x6988);
+        for can_refusal in [
+            SW_SECURITY_NOT_SATISFIED,
+            SW_CONDITIONS_NOT_SATISFIED,
+            SW_SM_DATA_INCORRECT,
+        ] {
+            let mut card = PlainFront {
+                file: organization_file(),
+                plain: Vec::new(),
+                can_status: can_refusal,
+                org_pin1_probe_status: StatusWord::Success,
+                awaiting_org_pin1_probe: false,
+                inner: Script::default(),
+            };
+            assert_eq!(
+                classify_contactless_card(&mut card, &parsed(organization_file())),
+                Ok(None)
+            );
+            assert!(
+                card.awaiting_org_pin1_probe,
+                "no organizational PIN 1 probe should follow a non-6A88 CAN refusal"
+            );
+        }
+    }
+
+    #[test]
+    fn recognized_organization_pin1_states_classify_as_organization() {
+        const LAST_TRY: u8 = 1;
+        for state in [
+            StatusWord::Success,
+            retries(LAST_TRY),
+            SW_DEACTIVATED,
+            StatusWord::AuthenticationBlocked,
+            StatusWord::ReferenceDataInvalidated,
+        ] {
+            let mut card = PlainFront {
+                file: organization_file(),
+                plain: Vec::new(),
+                can_status: SW_REFERENCE_NOT_FOUND,
+                org_pin1_probe_status: state,
+                awaiting_org_pin1_probe: false,
+                inner: Script::default(),
+            };
+            assert_eq!(
+                classify_contactless_card(&mut card, &parsed(organization_file())),
+                Ok(Some(ContactlessCardKind::Organization))
+            );
+        }
     }
 
     #[test]
