@@ -56,11 +56,8 @@ resume work or clean up. In particular:
 1. Run the quality gates (`Scripts/gradle.sh check`) in the worktree.
 2. Commit on the task branch (subject and body only) and push.
 3. Open one pull request for the branch.
-4. Conduct iterative code review via Muse (`discuss-with-muse start --pr <NUM>`).
-   Muse runs with `--model muse-spark-1.3-contributor --reasoning-effort max`.
-   Codex reviews (`codex --model gpt-6-astra -c model_reasoning_effort=high`)
-   are reserved strictly for explicit maintainer requests.
-5. Squash-merge once the local gates and the independent review pass, so
+4. Select and complete the appropriate [review tier](working-method.md#review).
+5. Squash-merge once the local gates and the selected review pass, so
    the `main` history stays linear. The pull request preserves the branch
    history.
 6. Remove the worktree (`git worktree remove`), delete the branch, and
