@@ -22,6 +22,7 @@
     <string name="card_not_supported">Card not supported</string>
     <string name="can">Card Access Number (CAN)</string>
     <string name="sign_in">Sign in</string>
+    <string name="authenticate">Authenticate</string>
     <string name="unlock">Unlock</string>
     <string name="wrong_can" tools:ignore="Typos">Wrong CAN</string>
     <string name="access_number_required" tools:ignore="Typos">CAN required</string>
@@ -142,6 +143,7 @@ A code from the issuer can still be tried: the card decides and spends nothing.<
     <string name="browser_more">More</string>
     <string name="browser_copy_link">Copy link</string>
     <string name="browser_share">Share</string>
+    <string name="browser_desktop_site">Desktop site</string>
     <string name="browser_open_external">Open in browser</string>
     <string name="browser_link">Link</string>
     <string name="browser_client_cert_title">Present certificate?</string>

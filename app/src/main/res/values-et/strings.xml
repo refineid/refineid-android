@@ -20,6 +20,7 @@
     <string name="card_not_supported">Kaarti ei toetata</string>
     <string name="can">Kaardi juurdepääsunumber (CAN)</string>
     <string name="sign_in">Logi sisse</string>
+    <string name="authenticate">Tuvasta</string>
     <string name="unlock">Ava</string>
     <string name="wrong_can" tools:ignore="Typos">Vale CAN</string>
     <string name="access_number_required" tools:ignore="Typos">CAN on nõutav</string>
@@ -139,6 +140,7 @@
     <string name="browser_more">Veel</string>
     <string name="browser_copy_link">Kopeeri link</string>
     <string name="browser_share">Jaga</string>
+    <string name="browser_desktop_site">Arvutiversioon</string>
     <string name="browser_open_external">Ava brauseris</string>
     <string name="browser_link">Link</string>
     <string name="browser_client_cert_title">Kas esitada sertifikaat?</string>

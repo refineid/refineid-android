@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -187,6 +188,8 @@ internal fun BrowserToolbar(
     onReload: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    desktopSite: Boolean = false,
+    onToggleDesktopSite: () -> Unit = {},
 ) {
     var field by remember { mutableStateOf(TextFieldValue("")) }
     var focused by remember { mutableStateOf(false) }
@@ -259,9 +262,14 @@ internal fun BrowserToolbar(
                     BrowserMenu(
                         url = page.url,
                         canGoForward = page.canGoForward,
+                        desktopSite = desktopSite,
                         onForward = {
                             leaveAddress()
                             onForward()
+                        },
+                        onToggleDesktopSite = {
+                            leaveAddress()
+                            onToggleDesktopSite()
                         },
                     )
                     IconButton(
@@ -422,7 +430,9 @@ private fun BrowserSuggestions(
 private fun BrowserMenu(
     url: String,
     canGoForward: Boolean,
+    desktopSite: Boolean,
     onForward: () -> Unit,
+    onToggleDesktopSite: () -> Unit,
 ) {
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
@@ -470,6 +480,20 @@ private fun BrowserMenu(
                 )
             },
             modifier = Modifier.testTag(UiAutomationIds.BROWSER_SHARE_ACTION),
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.browser_desktop_site)) },
+            trailingIcon =
+                if (desktopSite) {
+                    { Icon(Icons.Filled.Check, contentDescription = null) }
+                } else {
+                    null
+                },
+            onClick = {
+                expanded = false
+                onToggleDesktopSite()
+            },
+            modifier = Modifier.testTag(UiAutomationIds.BROWSER_DESKTOP_SITE_ACTION),
         )
         DropdownMenuItem(
             // The link alone opens there; this browser's session stays here.

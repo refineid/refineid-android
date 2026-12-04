@@ -445,7 +445,14 @@ private fun BrowserContent(
         ) {
             val chooseFiles = rememberBrowserFileChooser()
             val chromeClient = remember(page, chooseFiles) { BrowserChromeClient(page, chooseFiles) }
+            val desktopSiteController = remember { BrowserDesktopSiteController() }
+            var desktopSite by remember { mutableStateOf(true) }
             var liveWebView by remember { mutableStateOf<WebView?>(null) }
+            val toggleDesktopSite: () -> Unit = {
+                val next = !desktopSite
+                desktopSite = next
+                liveWebView?.let { view -> desktopSiteController.apply(view, next) }
+            }
             val navigate: (String) -> Unit = { typed ->
                 val destination = normalizePageUrl(typed)
                 if (destination != null) {
@@ -467,6 +474,8 @@ private fun BrowserContent(
                 onBack = { liveWebView?.takeIf { it.canGoBack() }?.goBack() },
                 onForward = { liveWebView?.takeIf { it.canGoForward() }?.goForward() },
                 onReload = { liveWebView?.reload() },
+                desktopSite = desktopSite,
+                onToggleDesktopSite = toggleDesktopSite,
                 onClose = onClose,
             )
 
@@ -476,8 +485,16 @@ private fun BrowserContent(
                 webEidCoordinator = webEidCoordinator,
                 mainHandler = mainHandler,
                 isActive = isActive,
-                onWebViewCreated = { liveWebView = it },
-                onWebViewReleased = { liveWebView = null },
+                onWebViewCreated = { view ->
+                    liveWebView = view
+                    if (desktopSite) {
+                        desktopSiteController.apply(view, enabled = true, reload = false)
+                    }
+                },
+                onWebViewReleased = {
+                    desktopSiteController.release()
+                    liveWebView = null
+                },
                 // The page view draws through the window rather than its own
                 // layer, so the clip holds it inside the space below the toolbar.
                 modifier =
@@ -740,7 +757,7 @@ private fun BrowserPinDialog(request: BrowserPinRequest) {
                             .testTag(UiAutomationIds.BROWSER_SIGN_ACTION),
                     enabled = !wasSubmitted && Pin1Submission.isComplete(pinState.text),
                 ) {
-                    Text(stringResource(R.string.sign))
+                    Text(stringResource(R.string.authenticate))
                 }
             }
         }
