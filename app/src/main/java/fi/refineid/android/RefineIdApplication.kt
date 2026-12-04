@@ -73,13 +73,11 @@ class RefineIdApplication : Application() {
             authenticationGeneration.incrementAndGet()
             authenticationPinCache.clear()
         }
-        fi.refineid.android.core.CanSessionStore
-            .drop()
         authenticationInvalidation =
             authenticationScope.launch {
                 val nfcCleared = kotlinx.coroutines.CompletableDeferred<Unit>()
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    nfcReaderController.forgetPrimedCard { nfcCleared.complete(Unit) }
+                    nfcReaderController.cancelAuthenticationPreparation { nfcCleared.complete(Unit) }
                     readerController.invalidateAuthenticationSession()
                     rappProxyDispatcher.disconnectClient()
                 }
