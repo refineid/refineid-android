@@ -48,6 +48,8 @@ internal data class NfcReaderSnapshot(
     val cardProblem: NfcCardProblem? = null,
     /** Whether an EstEID 2025 card's initial PIN 2 must be changed before signing. */
     val pin2RequiresChangeBeforeSigning: Boolean = false,
+    /** Increments when a live NFC session adopts a freshly discovered tag. */
+    val tagGeneration: Int = 0,
 )
 
 /** Why a card that answered cannot be used; the holder is told which. */

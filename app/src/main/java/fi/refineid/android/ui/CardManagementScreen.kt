@@ -47,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -116,6 +118,8 @@ internal fun CardManagementScreen(
     var outcomeIsError by remember { mutableStateOf(reading.failure != null) }
     var showConfirmDialog by remember { mutableStateOf(false) }
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val currentPinState = remember { TextFieldState() }
     val newPinState = remember { TextFieldState() }
     val newPinConfirmState = remember { TextFieldState() }
@@ -148,6 +152,10 @@ internal fun CardManagementScreen(
             when (result) {
                 is CardManagementResult.Success -> {
                     updatePin2Change?.invoke(result.value.pin2RequiresChangeBeforeSigning)
+                    if (outcomeIsError && outcomeNotice?.resId == R.string.unavailable) {
+                        outcomeNotice = null
+                        outcomeIsError = false
+                    }
                     selectedTask = taskAfterAnswer(result.value, selectedTask)
                 }
 
@@ -159,8 +167,8 @@ internal fun CardManagementScreen(
         }
     }
 
-    LaunchedEffect(isCardReady) {
-        if (isCardReady && !reading.hasAnswered && !reading.isProbing) {
+    LaunchedEffect(isCardReady, nfcSnapshot?.tagGeneration) {
+        if (isCardReady && !reading.isProbing && (!reading.hasAnswered || reading.failure != null)) {
             probe()
         }
     }
@@ -343,6 +351,8 @@ internal fun CardManagementScreen(
         if (!canExecute || isOperating || cardManagementService == null) return
         val currentHealth = reading.health
         if (selectedTask != composedTask || currentHealth != health) return
+        focusManager.clearFocus()
+        keyboardController?.hide()
 
         when (composedTask) {
             ManagementTask.CHANGE_PIN1, ManagementTask.CHANGE_PIN2 -> {
@@ -572,21 +582,6 @@ internal fun CardManagementScreen(
             }
         }
 
-        // Outcome Banner
-        if (outcomeNotice != null) {
-            val notice = outcomeNotice!!
-            val message =
-                if (notice.arg != null) {
-                    stringResource(notice.resId, notice.arg)
-                } else {
-                    stringResource(notice.resId)
-                }
-            OutcomeBanner(
-                message = message,
-                isError = outcomeIsError,
-            )
-        }
-
         // Guidance / Policy Banner
         if (guidanceMessage != null && guidanceTone != null && outcomeNotice == null) {
             GuidanceBanner(
@@ -613,6 +608,18 @@ internal fun CardManagementScreen(
                     canExecute = canExecute,
                     isOperating = isOperating,
                     onSubmit = { showConfirmDialog = true },
+                )
+            }
+            outcomeNotice?.let { notice ->
+                val message =
+                    if (notice.arg != null) {
+                        stringResource(notice.resId, notice.arg)
+                    } else {
+                        stringResource(notice.resId)
+                    }
+                OutcomeBanner(
+                    message = message,
+                    isError = outcomeIsError,
                 )
             }
         } else {
@@ -662,6 +669,20 @@ internal fun CardManagementScreen(
 
                     ManagementTask.ACTIVATE_CARD -> {}
                 }
+            }
+
+            // Inline outcome banner right below the form's submit button.
+            outcomeNotice?.let { notice ->
+                val message =
+                    if (notice.arg != null) {
+                        stringResource(notice.resId, notice.arg)
+                    } else {
+                        stringResource(notice.resId)
+                    }
+                OutcomeBanner(
+                    message = message,
+                    isError = outcomeIsError,
+                )
             }
 
             // Task Selector (at the bottom)
