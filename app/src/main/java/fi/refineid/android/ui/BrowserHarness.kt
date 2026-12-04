@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.net.toUri
 import fi.refineid.android.BuildConfig
 import fi.refineid.android.R
@@ -725,7 +724,7 @@ private fun BrowserPinDialog(request: BrowserPinRequest) {
         properties =
             DialogProperties(
                 dismissOnClickOutside = false,
-                securePolicy = SecureFlagPolicy.SecureOn,
+                securePolicy = ScreenSecurity.dialogPolicy,
             ),
     ) {
         Surface(
@@ -776,7 +775,7 @@ private fun BrowserCertConsentDialog(
         properties =
             DialogProperties(
                 dismissOnClickOutside = false,
-                securePolicy = SecureFlagPolicy.SecureOn,
+                securePolicy = ScreenSecurity.dialogPolicy,
             ),
     ) {
         Surface(

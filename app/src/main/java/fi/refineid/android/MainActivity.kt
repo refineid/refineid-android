@@ -20,6 +20,7 @@ import fi.refineid.android.nfc.NfcReaderController
 import fi.refineid.android.nfc.NfcReaderSnapshot
 import fi.refineid.android.ui.MainScreen
 import fi.refineid.android.ui.RefineIdTheme
+import fi.refineid.android.ui.ScreenSecurity
 import fi.refineid.android.usb.ReaderRefreshCause
 import fi.refineid.android.usb.UsbReaderController
 import fi.refineid.android.usb.UsbReaderSnapshot
@@ -47,8 +48,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppTrace.activityCreated()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        ScreenSecurity.configureWindow(window)
         if (!BuildConfig.DEBUG) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             setRecentsScreenshotEnabled(false)
         }
         window.setHideOverlayWindows(true)

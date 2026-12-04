@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import fi.refineid.android.R
 import fi.refineid.android.core.AuthenticationPreparation
 import fi.refineid.android.core.AuthenticationPreparationState
@@ -48,7 +47,7 @@ internal fun AuthenticationPreparationDialog(
             val message = failureMessage(state.result) ?: return
             AlertDialog(
                 onDismissRequest = preparation::cancel,
-                properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                properties = DialogProperties(securePolicy = ScreenSecurity.dialogPolicy),
                 title = { Text(stringResource(title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -64,7 +63,7 @@ internal fun AuthenticationPreparationDialog(
         AuthenticationPreparationState.WaitingForCard, AuthenticationPreparationState.Verifying -> {
             AlertDialog(
                 onDismissRequest = preparation::cancel,
-                properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                properties = DialogProperties(securePolicy = ScreenSecurity.dialogPolicy),
                 title = { Text(stringResource(title)) },
                 text = { Text(stringResource(nfcProblem?.let(::cardProblemMessage) ?: cardMessage(state, nfcStatus))) },
                 confirmButton = { TextButton(onClick = preparation::cancel) { Text(stringResource(R.string.cancel)) } },
@@ -147,7 +146,7 @@ private fun PreparationCredentialsDialog(
     AlertDialog(
         onDismissRequest = preparation::cancel,
         modifier = Modifier.testTag("AuthenticationPreparationDialog"),
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(securePolicy = ScreenSecurity.dialogPolicy),
         title = { Text(stringResource(title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

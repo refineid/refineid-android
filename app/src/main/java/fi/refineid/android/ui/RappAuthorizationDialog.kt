@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import fi.refineid.android.R
 import fi.refineid.android.core.CanSubmission
 import fi.refineid.android.core.NfcCardKind
@@ -79,7 +78,7 @@ internal fun RappAuthorizationDialog(request: RappAuthRequest) {
             DialogProperties(
                 dismissOnBackPress = request.action == RappAuthAction.BROWSER_AUTH,
                 dismissOnClickOutside = false,
-                securePolicy = SecureFlagPolicy.SecureOn,
+                securePolicy = ScreenSecurity.dialogPolicy,
             ),
     ) {
         Card(
@@ -284,7 +283,7 @@ internal fun RappCardTapDialog(
             DialogProperties(
                 dismissOnBackPress = true,
                 dismissOnClickOutside = false,
-                securePolicy = SecureFlagPolicy.SecureOn,
+                securePolicy = ScreenSecurity.dialogPolicy,
             ),
     ) {
         Card(
