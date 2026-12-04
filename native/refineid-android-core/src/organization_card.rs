@@ -161,6 +161,18 @@ const fn is_recognized_org_pin_mse_status(status: StatusWord) -> bool {
     )
 }
 
+/// Recognized `MSE:Set AT` answers for the FINEID S4-2 organizational PUK
+/// (`0x12`): active (`9000`), lowered retries (`63Cx`), or blocked (`6983`).
+/// `6984` (`ReferenceDataInvalidated`) and `6283` are rejected so an
+/// unrelated card returning "data unusable" for `0x12` is never classified
+/// as a FINEID organization card.
+const fn is_recognized_org_puk_mse_status(status: StatusWord) -> bool {
+    matches!(
+        status,
+        StatusWord::Success | StatusWord::PinIncorrect { .. } | StatusWord::AuthenticationBlocked
+    )
+}
+
 /// Classify whether the card on `transport` opens with a Card Access Number
 /// (`Personal`) or with an organizational PIN (`Organization`).
 ///
@@ -214,7 +226,7 @@ pub(crate) fn classify_contactless_card<T: CardTransport>(
         return Ok(None);
     }
     let org_puk_status = mse_set_at(transport, suite, OrganizationCredential::Puk.reference())?;
-    if is_recognized_org_pin_mse_status(org_puk_status) {
+    if is_recognized_org_puk_mse_status(org_puk_status) {
         Ok(Some(ContactlessCardKind::Organization))
     } else {
         Ok(None)
@@ -1323,20 +1335,29 @@ mod tests {
 
     #[test]
     fn generic_tr03110_pin_card_without_fineid_puk_reference_names_no_kind() {
-        let mut card = PlainFront {
-            file: organization_file(),
-            plain: Vec::new(),
-            can_status: SW_REFERENCE_NOT_FOUND,
-            org_pin1_probe_status: StatusWord::Success,
-            org_puk_probe_status: SW_REFERENCE_NOT_FOUND,
-            awaiting_org_pin1_probe: false,
-            awaiting_org_puk_probe: false,
-            inner: Script::default(),
-        };
-        assert_eq!(
-            classify_contactless_card(&mut card, &parsed(organization_file())),
-            Ok(None)
-        );
+        for puk_status in [
+            SW_REFERENCE_NOT_FOUND,
+            StatusWord::ReferenceDataInvalidated,
+            SW_DEACTIVATED,
+        ] {
+            let mut card = PlainFront {
+                file: organization_file(),
+                plain: Vec::new(),
+                can_status: SW_REFERENCE_NOT_FOUND,
+                org_pin1_probe_status: StatusWord::Success,
+                org_puk_probe_status: puk_status,
+                awaiting_org_pin1_probe: false,
+                awaiting_org_puk_probe: false,
+                inner: Script::default(),
+            };
+            assert_eq!(
+                classify_contactless_card(&mut card, &parsed(organization_file())),
+                Ok(None)
+            );
+            let (outcome, card) = organization_verify_pin1(card, SYNTHETIC_PIN1.to_vec());
+            assert_eq!(outcome, Err(AuthenticationSignFailure::PaceRejected));
+            assert_eq!(card.sent(INS_GENERAL_AUTHENTICATE), 0);
+        }
     }
 
     #[test]

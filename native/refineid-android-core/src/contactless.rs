@@ -133,6 +133,26 @@ pub(crate) fn set_last_read_intermediate_ca(cert: Option<IntermediateCaCertifica
     }
 }
 
+/// Read one optional on-card CA certificate under MF. Absent/refused or
+/// unparseable files are ignored (`Ok(None)`); transport, card-unavailable,
+/// and secure-messaging errors propagate immediately so the session ends
+/// cleanly rather than issuing further protected commands.
+fn read_optional_ca_slot<T: CardTransport + Pkcs15Ops>(
+    secure: &mut T,
+    slot: CertSlot,
+) -> Result<Option<UnvalidatedCertificate>, CertificateReadFailure> {
+    match secure.read_certificate(slot) {
+        Ok(cert) => Ok(Some(cert)),
+        Err(
+            Pkcs15Error::Status(_)
+            | Pkcs15Error::Empty
+            | Pkcs15Error::TooLarge
+            | Pkcs15Error::InvalidData(_),
+        ) => Ok(None),
+        Err(error) => Err(map_pkcs15_error(error)),
+    }
+}
+
 pub(crate) fn read_on_card_ca_certificates<T: CardTransport + Pkcs15Ops>(
     secure: &mut T,
 ) -> Result<(), CertificateReadFailure> {
@@ -140,13 +160,13 @@ pub(crate) fn read_on_card_ca_certificates<T: CardTransport + Pkcs15Ops>(
         return Ok(());
     }
     if get_last_read_root_ca().is_none()
-        && let Ok(cert) = secure.read_certificate(CertSlot::RootCa)
+        && let Some(cert) = read_optional_ca_slot(secure, CertSlot::RootCa)?
         && let Ok(root_ca) = RootCaCertificate::from_unvalidated(cert)
     {
         set_last_read_root_ca(Some(root_ca));
     }
     if get_last_read_intermediate_ca().is_none()
-        && let Ok(cert) = secure.read_certificate(CertSlot::IssuingCaEcc)
+        && let Some(cert) = read_optional_ca_slot(secure, CertSlot::IssuingCaEcc)?
         && let Ok(inter_ca) = IntermediateCaCertificate::from_unvalidated(cert)
     {
         set_last_read_intermediate_ca(Some(inter_ca));
@@ -1403,6 +1423,68 @@ mod tests {
         assert_eq!(
             read_on_card_ca_certificates(&mut transport),
             Err(CertificateReadFailure::Rejected)
+        );
+    }
+
+    #[test]
+    fn read_on_card_ca_certificates_stops_immediately_on_transport_timeout() {
+        use refineid_pkcs15::PKCS15_AID;
+
+        use super::{
+            read_on_card_ca_certificates, set_last_read_intermediate_ca, set_last_read_root_ca,
+        };
+
+        const MF_FID: [u8; 2] = [0x3F, 0x00];
+        const EF_ISSUING_CA_FID: [u8; 2] = [0x43, 0x36];
+
+        struct TimeoutOnIssuingCaExchange {
+            commands: Vec<Vec<u8>>,
+        }
+
+        impl SingleBlockExchange for TimeoutOnIssuingCaExchange {
+            fn exchange_public(&mut self, block: &[u8]) -> SingleExchangeOutcome {
+                self.commands.push(block.to_vec());
+                if block.get(INS_INDEX) == Some(&INS_SELECT)
+                    && block
+                        .windows(EF_ISSUING_CA_FID.len())
+                        .any(|w| w == EF_ISSUING_CA_FID)
+                {
+                    return SingleExchangeOutcome::TimeoutUnknownState;
+                }
+                let selects_mf = block.get(INS_INDEX) == Some(&INS_SELECT)
+                    && block.windows(MF_FID.len()).any(|w| w == MF_FID);
+                let reply = if selects_mf {
+                    SW_SUCCESS.to_vec()
+                } else {
+                    SW_FILE_NOT_FOUND.to_vec()
+                };
+                SingleExchangeOutcome::Response(reply)
+            }
+
+            fn exchange_credential(&mut self, _block: &[u8]) -> SingleExchangeOutcome {
+                SingleExchangeOutcome::NoCard
+            }
+        }
+
+        set_last_read_root_ca(None);
+        set_last_read_intermediate_ca(None);
+        let mut transport = AndroidCardTransport::new(
+            TimeoutOnIssuingCaExchange {
+                commands: Vec::new(),
+            },
+            CardExchangeLevel::Apdu,
+        );
+        assert_eq!(
+            read_on_card_ca_certificates(&mut transport),
+            Err(CertificateReadFailure::Transport)
+        );
+        let exchange = transport.into_exchange();
+        assert!(
+            exchange
+                .commands
+                .iter()
+                .all(|cmd| !cmd.windows(PKCS15_AID.len()).any(|w| w == PKCS15_AID)),
+            "no PKCS#15 SELECT should follow an uncertain timeout"
         );
     }
 
