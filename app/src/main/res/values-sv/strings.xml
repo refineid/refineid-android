@@ -106,6 +106,8 @@ En kod från utfärdaren kan ändå prövas: kortet avgör och förbrukar inget.
     <string name="card_switch_reader">Byt läsare</string>
     <string name="show_pin">Visa PIN-kod</string>
     <string name="hide_pin">Dölj PIN-kod</string>
+    <string name="secret_delete_last_digit">Ta bort sista siffran</string>
+    <string name="secret_clear_entry">Rensa fältet</string>
     <string name="show_can" tools:ignore="Typos">Visa CAN</string>
     <string name="hide_can" tools:ignore="Typos">Dölj CAN</string>
     <string name="pins_do_not_match">PIN-koderna stämmer inte överens</string>

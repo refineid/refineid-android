@@ -6,6 +6,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.delete
+import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SecureTextField
@@ -23,7 +26,9 @@ import androidx.compose.ui.autofill.createFromText
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDataType
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.semantics.fillableData
 import androidx.compose.ui.semantics.inputText
@@ -89,9 +94,31 @@ internal fun SecretField(
     revealNames: SecretRevealNames? = null,
 ) {
     var revealed by remember { mutableStateOf(false) }
+    val correctionActions =
+        if (enabled && keyboardType == KeyboardType.NumberPassword && state.text.isNotEmpty()) {
+            listOf(
+                CustomAccessibilityAction(stringResource(R.string.secret_delete_last_digit)) {
+                    state.edit {
+                        if (length > 0) {
+                            delete(length - 1, length)
+                            placeCursorAtEnd()
+                        }
+                    }
+                    if (state.text.isEmpty()) revealed = false
+                    true
+                },
+                CustomAccessibilityAction(stringResource(R.string.secret_clear_entry)) {
+                    state.clearText()
+                    revealed = false
+                    true
+                },
+            )
+        } else {
+            emptyList()
+        }
     SecureTextField(
         state = state,
-        modifier = modifier.testTag(testTag).secretSemantics(state),
+        modifier = modifier.testTag(testTag).secretSemantics(state, correctionActions),
         enabled = enabled,
         label = if (label != null) ({ Text(label) }) else null,
         labelPosition = SecretFieldLabelPosition,
@@ -138,11 +165,15 @@ internal fun maskedSecret(length: Int): String = SECRET_MASK_CHARACTER.toString(
  * Replaces the text semantics the text field sets with the masked value.
  * The lambda reads [state], so Compose recomputes it as the holder types.
  */
-private fun Modifier.secretSemantics(state: TextFieldState): Modifier =
+private fun Modifier.secretSemantics(
+    state: TextFieldState,
+    correctionActions: List<CustomAccessibilityAction>,
+): Modifier =
     semantics {
         val masked = maskedSecret(state.text.length)
         editableText = AnnotatedString(masked)
         inputText = AnnotatedString(masked)
         contentDataType = ContentDataType.None
         FillableData.createFromText(masked)?.let { fillableData = it }
+        if (correctionActions.isNotEmpty()) customActions = correctionActions
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.FillableData
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +19,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import fi.refineid.android.R
 import fi.refineid.android.core.CanSessionStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,6 +121,42 @@ internal class SecretFieldAccessibilityTest {
 
         composeRule.onNodeWithTag(secretRevealTestTag(REVEALABLE_TAG)).performClick()
         assertOnlyBullets(typed)
+    }
+
+    @Test
+    fun accessibilityActionsCorrectEntryAndKeepDigitsMasked() {
+        val state = TextFieldState()
+        composeRule.setContent {
+            RefineIdTheme {
+                SecretField(state = state, testTag = REVEALABLE_TAG, revealNames = PinRevealNames)
+            }
+        }
+        val field = composeRule.onNodeWithTag(REVEALABLE_TAG)
+        val initialActions = field.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions)
+        assertTrue(initialActions.orEmpty().isEmpty())
+
+        field.performTextInput(SYNTHETIC_PIN2)
+        composeRule.onNodeWithTag(secretRevealTestTag(REVEALABLE_TAG)).performClick()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val deleteLabel = context.getString(R.string.secret_delete_last_digit)
+        val clearLabel = context.getString(R.string.secret_clear_entry)
+        val actions = field.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf(deleteLabel, clearLabel), actions.map { it.label })
+
+        composeRule.runOnIdle {
+            assertTrue(actions.first { it.label == deleteLabel }.action())
+            assertEquals(SYNTHETIC_PIN2.dropLast(1), state.text.toString())
+        }
+        assertOnlyBullets(mapOf(REVEALABLE_TAG to SYNTHETIC_PIN2.dropLast(1)))
+        val clear = field.fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == clearLabel }
+        composeRule.runOnIdle {
+            assertTrue(clear.action())
+            assertTrue(state.text.isEmpty())
+        }
+        val clearedActions = field.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions)
+        assertTrue(clearedActions.orEmpty().isEmpty())
+        val reveal = composeRule.onNodeWithTag(secretRevealTestTag(REVEALABLE_TAG)).fetchSemanticsNode().config
+        assertEquals(listOf(context.getString(R.string.show_pin)), reveal[SemanticsProperties.ContentDescription])
     }
 
     private fun typeInto(typed: Map<String, String>) {

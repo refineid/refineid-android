@@ -105,6 +105,8 @@
     <string name="card_switch_reader">Vaheta lugejat</string>
     <string name="show_pin">Kuva PIN</string>
     <string name="hide_pin">Peida PIN</string>
+    <string name="secret_delete_last_digit">Kustuta viimane number</string>
+    <string name="secret_clear_entry">Tühjenda väli</string>
     <string name="show_can" tools:ignore="Typos">Kuva CAN</string>
     <string name="hide_can" tools:ignore="Typos">Peida CAN</string>
     <string name="pins_do_not_match">PIN-koodid ei ühti</string>
