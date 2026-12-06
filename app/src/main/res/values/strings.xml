@@ -108,6 +108,8 @@
 A code from the issuer can still be tried: the card decides and spends nothing.</string>
     <string name="show_pin">Show PIN</string>
     <string name="hide_pin">Hide PIN</string>
+    <string name="secret_delete_last_digit">Delete last digit</string>
+    <string name="secret_clear_entry">Clear entry</string>
     <string name="show_can" tools:ignore="Typos">Show CAN</string>
     <string name="hide_can" tools:ignore="Typos">Hide CAN</string>
     <string name="pins_do_not_match">PINs do not match</string>
