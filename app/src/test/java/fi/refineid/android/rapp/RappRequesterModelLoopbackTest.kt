@@ -24,21 +24,14 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import uniffi.refineid_rapp.RappAnnouncementCandidate
-import uniffi.refineid_rapp.RappCardReader
 import uniffi.refineid_rapp.RappCloseReason
-import uniffi.refineid_rapp.RappOperationBridge
 import uniffi.refineid_rapp.RappPairRecord
-import uniffi.refineid_rapp.RappSessionBridge
 import uniffi.refineid_rapp.RappSweepOutcome
 import uniffi.refineid_rapp.rappSessionRecord
 import uniffi.refineid_rapp.rappWithdrawnRecord
-import java.io.DataInputStream
-import java.io.DataOutputStream
-import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.security.SecureRandom
 import java.util.Collections
 import java.util.concurrent.TimeUnit
 
@@ -59,12 +52,6 @@ class RappRequesterModelLoopbackTest {
         const val FRESH_INSTANCE = "refineid-test02"
         const val NANOS_PER_MILLI = 1_000_000L
         const val MILLIS_PER_SECOND = 1_000L
-        val READY_NONCE_BYTES =
-            uniffi.refineid_rapp
-                .rappRandomByteCounts()
-                .sessionReadyNonce
-                .toInt()
-        const val LIFETIME_MS = 120_000UL
         const val USE_ORDER = 0UL
 
         /** How long the withdrawn quiet is observed with no redial. */
@@ -168,141 +155,10 @@ class RappRequesterModelLoopbackTest {
         }
     }
 
-    /** One scripted custodian connection over loopback. */
-    private class Peer(
-        private val socket: Socket,
-        private val fixture: Fixture,
-    ) : AutoCloseable {
-        private val input = DataInputStream(socket.getInputStream())
-        private val output = DataOutputStream(socket.getOutputStream())
-        private var session: RappSessionBridge? = null
-        var operation: RappOperationBridge? = null
-            private set
-
-        fun readFrame(): ByteArray = StreamRelayFraming.read(input)
-
-        fun writeFrame(frame: ByteArray) {
-            output.write(checkNotNull(StreamRelayFraming.encode(frame)))
-            output.flush()
-        }
-
-        fun establish() {
-            readFrame()
-            val opened =
-                RappSessionBridge.beginProxy(fixture.custodian, fixture.custodianVault, RappTestOffers.STREAM_PROFILE)
-            session = opened
-            opened.readHandshakeFrame(readFrame())
-            writeFrame(opened.writeHandshakeFrame())
-            opened.enterAuthentication()
-            val nonce = ByteArray(READY_NONCE_BYTES).also(SecureRandom()::nextBytes)
-            writeFrame(opened.sendReady(nonce, RappTestOffers.PHONE_NAME))
-            opened.enterEstablished()
-            val bridge = RappOperationBridge.beginProxy(opened, LIFETIME_MS, monotonicMs())
-            operation = bridge
-            val named = receiveProtocolOutcome(bridge)
-            check(named is RappBridgeOutcome.PeerNamed)
-        }
-
-        /**
-         * Reads frames until one yields a protocol outcome other than a
-         * liveness reply or a frame ignored while closing. Under CPU load the
-         * requester's liveness job can send a ping after 5 s of silence;
-         * answering it here prevents the scripted peer from mistaking a ping
-         * for the next expected message.
-         */
-        private fun receiveProtocolOutcome(bridge: RappOperationBridge): RappBridgeOutcome {
-            while (true) {
-                val outcome = RappBridgeOutcome.from(bridge.receiveFrame(readFrame(), monotonicMs()))
-                when {
-                    outcome is RappBridgeOutcome.Send && outcome.close == null -> writeFrame(outcome.frame)
-                    outcome is RappBridgeOutcome.Idle -> Unit
-                    else -> return outcome
-                }
-            }
-        }
-
-        /** Reports the card present and answers certificate reads until the script moves on. */
-        fun servePresentCard() {
-            val bridge = checkNotNull(operation)
-            val reported =
-                RappBridgeOutcome.from(
-                    bridge.reportCardStatus(fixture.certificate.toWire(), RappCardReader.ABSENT),
-                ) as RappBridgeOutcome.Send
-            writeFrame(reported.frame)
-        }
-
-        /** Answers one certificate read. */
-        fun answerCertificateRead() {
-            val bridge = checkNotNull(operation)
-            val admitted = receiveProtocolOutcome(bridge) as RappBridgeOutcome.Admitted
-            val read =
-                RappBridgeOutcome.from(bridge.prerequisitesComplete(admitted.operationId.toWire(), monotonicMs()))
-                    as RappBridgeOutcome.ExecuteRead
-            check(read.request == RappRequest.ReadAuthenticationCertificate)
-            val completed =
-                RappBridgeOutcome.from(
-                    bridge.completeCertificate(admitted.operationId.toWire(), fixture.certificate.toWire()),
-                ) as RappBridgeOutcome.Send
-            writeFrame(completed.frame)
-        }
-
-        /** Closes with [reason] and reads the echo. */
-        fun closeWith(reason: RappCloseReason) {
-            val bridge = checkNotNull(operation)
-            val closing = RappBridgeOutcome.from(bridge.closeWithReason(reason)) as RappBridgeOutcome.Send
-            writeFrame(closing.frame)
-            val acknowledged = receiveProtocolOutcome(bridge)
-            check(acknowledged is RappBridgeOutcome.CloseAcknowledged)
-        }
-
-        /** Reads this device's close and echoes it; returns the reason it carried. */
-        fun echoClose(): RappCloseReason {
-            val bridge = checkNotNull(operation)
-            val echoed = receiveProtocolOutcome(bridge) as RappBridgeOutcome.Send
-            val echo = echoed.close as RappSentClose.Echo
-            writeFrame(echoed.frame)
-            return echo.reason
-        }
-
-        /**
-         * The custodian side of one revocation delivery: the handshake, its
-         * `session.ready`, then the forgotten pairing's close as the first
-         * message, which it echoes (section 4.6 item 2).
-         */
-        fun echoRevocationClose() {
-            readFrame()
-            val opened =
-                RappSessionBridge.beginProxy(fixture.custodian, fixture.custodianVault, RappTestOffers.STREAM_PROFILE)
-            session = opened
-            opened.readHandshakeFrame(readFrame())
-            writeFrame(opened.writeHandshakeFrame())
-            opened.enterAuthentication()
-            val nonce = ByteArray(READY_NONCE_BYTES).also(SecureRandom()::nextBytes)
-            writeFrame(opened.sendReady(nonce, RappTestOffers.PHONE_NAME))
-            opened.enterEstablished()
-            val bridge = RappOperationBridge.beginProxy(opened, LIFETIME_MS, monotonicMs())
-            operation = bridge
-            val noticed = receiveProtocolOutcome(bridge) as RappBridgeOutcome.Send
-            val echo = noticed.close as RappSentClose.Echo
-            check(echo.reason == RappCloseReason.PAIRING_REVOKED)
-            writeFrame(noticed.frame)
-        }
-
-        override fun close() {
-            try {
-                operation?.close()
-            } catch (_: Exception) {
-            }
-            try {
-                session?.close()
-            } catch (_: Exception) {
-            }
-            try {
-                socket.close()
-            } catch (_: IOException) {
-            }
-        }
-    }
+    private fun peer(
+        socket: Socket,
+        fixture: Fixture,
+    ): RappLoopbackPeer = RappLoopbackPeer(socket, fixture.custodian, fixture.custodianVault, fixture.certificate)
 
     private fun sessionAttributes(fixture: Fixture): Map<String, ByteArray?> =
         StreamRendezvousName
@@ -386,10 +242,10 @@ class RappRequesterModelLoopbackTest {
                 harness(held).use { harness ->
                     val peerDone =
                         scope.launch {
-                            Peer(harness.server.accept(), held).use { peer ->
+                            peer(harness.server.accept(), held).use { peer ->
                                 harness.connections.add(Unit)
                                 peer.establish()
-                                peer.servePresentCard()
+                                peer.reportCardPresent()
                                 peer.answerCertificateRead()
                             }
                         }
@@ -424,16 +280,16 @@ class RappRequesterModelLoopbackTest {
                 harness(held).use { harness ->
                     val peerDone =
                         scope.launch {
-                            Peer(harness.server.accept(), held).use { peer ->
+                            peer(harness.server.accept(), held).use { peer ->
                                 harness.connections.add(Unit)
                                 peer.establish()
-                                peer.servePresentCard()
+                                peer.reportCardPresent()
                                 peer.answerCertificateRead()
                             }
-                            Peer(harness.server.accept(), held).use { peer ->
+                            peer(harness.server.accept(), held).use { peer ->
                                 harness.connections.add(Unit)
                                 peer.establish()
-                                peer.servePresentCard()
+                                peer.reportCardPresent()
                             }
                         }
                     harness.model.setRemoteUseEnabled(true)
@@ -471,18 +327,18 @@ class RappRequesterModelLoopbackTest {
                     val offerObserved = CompletableDeferred<Unit>()
                     val peerDone =
                         scope.launch {
-                            Peer(harness.server.accept(), held).use { peer ->
+                            peer(harness.server.accept(), held).use { peer ->
                                 harness.connections.add(Unit)
                                 peer.establish()
-                                peer.servePresentCard()
+                                peer.reportCardPresent()
                                 peer.answerCertificateRead()
                                 offerObserved.await()
                                 peer.closeWith(RappCloseReason.SERVICE_WITHDRAWN)
                             }
-                            Peer(harness.server.accept(), held).use { peer ->
+                            peer(harness.server.accept(), held).use { peer ->
                                 harness.connections.add(Unit)
                                 peer.establish()
-                                peer.servePresentCard()
+                                peer.reportCardPresent()
                                 peer.answerCertificateRead()
                             }
                         }
@@ -529,10 +385,10 @@ class RappRequesterModelLoopbackTest {
                 harness(held).use { harness ->
                     val peerDone =
                         scope.launch {
-                            Peer(harness.server.accept(), held).use { peer ->
+                            peer(harness.server.accept(), held).use { peer ->
                                 harness.connections.add(Unit)
                                 peer.establish()
-                                peer.servePresentCard()
+                                peer.reportCardPresent()
                                 peer.answerCertificateRead()
                             }
                         }
@@ -583,10 +439,10 @@ class RappRequesterModelLoopbackTest {
                     val offerObserved = CompletableDeferred<Unit>()
                     val peerDone =
                         scope.launch {
-                            Peer(harness.server.accept(), held).use { peer ->
+                            peer(harness.server.accept(), held).use { peer ->
                                 harness.connections.add(Unit)
                                 peer.establish()
-                                peer.servePresentCard()
+                                peer.reportCardPresent()
                                 peer.answerCertificateRead()
                                 offerObserved.await()
                                 peer.closeWith(RappCloseReason.PAIRING_REVOKED)
@@ -666,7 +522,7 @@ class RappRequesterModelLoopbackTest {
                     }
                     val peerDone =
                         scope.launch {
-                            Peer(harness.server.accept(), held).use { peer ->
+                            peer(harness.server.accept(), held).use { peer ->
                                 harness.connections.add(Unit)
                                 peer.echoRevocationClose()
                             }
@@ -701,10 +557,10 @@ class RappRequesterModelLoopbackTest {
                     val pairId = held.requester.pairing().id
                     val peerDone =
                         scope.launch {
-                            Peer(harness.server.accept(), held).use { peer ->
+                            peer(harness.server.accept(), held).use { peer ->
                                 harness.connections.add(Unit)
                                 peer.establish()
-                                peer.servePresentCard()
+                                peer.reportCardPresent()
                                 peer.answerCertificateRead()
                                 // The switch going off closes the session with
                                 // the revoking close; the custodian drops it
@@ -751,10 +607,10 @@ class RappRequesterModelLoopbackTest {
                 harness(held).use { harness ->
                     val peerDone =
                         scope.launch {
-                            Peer(harness.server.accept(), held).use { peer ->
+                            peer(harness.server.accept(), held).use { peer ->
                                 harness.connections.add(Unit)
                                 peer.establish()
-                                peer.servePresentCard()
+                                peer.reportCardPresent()
                                 peer.answerCertificateRead()
                                 // The switch going off closes the session
                                 // with the revoking close, echoed here.
