@@ -199,8 +199,26 @@ class RappRequesterModelLoopbackTest {
             opened.enterEstablished()
             val bridge = RappOperationBridge.beginProxy(opened, LIFETIME_MS, monotonicMs())
             operation = bridge
-            val named = RappBridgeOutcome.from(bridge.receiveFrame(readFrame(), monotonicMs()))
+            val named = receiveProtocolOutcome(bridge)
             check(named is RappBridgeOutcome.PeerNamed)
+        }
+
+        /**
+         * Reads frames until one yields a protocol outcome other than a
+         * liveness reply or a frame ignored while closing. Under CPU load the
+         * requester's liveness job can send a ping after 5 s of silence;
+         * answering it here prevents the scripted peer from mistaking a ping
+         * for the next expected message.
+         */
+        private fun receiveProtocolOutcome(bridge: RappOperationBridge): RappBridgeOutcome {
+            while (true) {
+                val outcome = RappBridgeOutcome.from(bridge.receiveFrame(readFrame(), monotonicMs()))
+                when {
+                    outcome is RappBridgeOutcome.Send && outcome.close == null -> writeFrame(outcome.frame)
+                    outcome is RappBridgeOutcome.Idle -> Unit
+                    else -> return outcome
+                }
+            }
         }
 
         /** Reports the card present and answers certificate reads until the script moves on. */
@@ -216,9 +234,7 @@ class RappRequesterModelLoopbackTest {
         /** Answers one certificate read. */
         fun answerCertificateRead() {
             val bridge = checkNotNull(operation)
-            val admitted =
-                RappBridgeOutcome.from(bridge.receiveFrame(readFrame(), monotonicMs()))
-                    as RappBridgeOutcome.Admitted
+            val admitted = receiveProtocolOutcome(bridge) as RappBridgeOutcome.Admitted
             val read =
                 RappBridgeOutcome.from(bridge.prerequisitesComplete(admitted.operationId.toWire(), monotonicMs()))
                     as RappBridgeOutcome.ExecuteRead
@@ -235,15 +251,14 @@ class RappRequesterModelLoopbackTest {
             val bridge = checkNotNull(operation)
             val closing = RappBridgeOutcome.from(bridge.closeWithReason(reason)) as RappBridgeOutcome.Send
             writeFrame(closing.frame)
-            val acknowledged = RappBridgeOutcome.from(bridge.receiveFrame(readFrame(), monotonicMs()))
+            val acknowledged = receiveProtocolOutcome(bridge)
             check(acknowledged is RappBridgeOutcome.CloseAcknowledged)
         }
 
         /** Reads this device's close and echoes it; returns the reason it carried. */
         fun echoClose(): RappCloseReason {
             val bridge = checkNotNull(operation)
-            val echoed =
-                RappBridgeOutcome.from(bridge.receiveFrame(readFrame(), monotonicMs())) as RappBridgeOutcome.Send
+            val echoed = receiveProtocolOutcome(bridge) as RappBridgeOutcome.Send
             val echo = echoed.close as RappSentClose.Echo
             writeFrame(echoed.frame)
             return echo.reason
@@ -267,8 +282,7 @@ class RappRequesterModelLoopbackTest {
             opened.enterEstablished()
             val bridge = RappOperationBridge.beginProxy(opened, LIFETIME_MS, monotonicMs())
             operation = bridge
-            val noticed =
-                RappBridgeOutcome.from(bridge.receiveFrame(readFrame(), monotonicMs())) as RappBridgeOutcome.Send
+            val noticed = receiveProtocolOutcome(bridge) as RappBridgeOutcome.Send
             val echo = noticed.close as RappSentClose.Echo
             check(echo.reason == RappCloseReason.PAIRING_REVOKED)
             writeFrame(noticed.frame)
