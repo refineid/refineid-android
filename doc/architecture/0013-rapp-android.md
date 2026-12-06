@@ -116,9 +116,9 @@ transport.
   signature or batch and never held (section 11 item 2; credential
   custody).
 - The native card session reads the PIN status with a header-only VERIFY
-  before every verification and, without sending one, refuses two or one
-  remaining attempts and a status that carries no count and is not
-  "verified" (`check_retry_floor` in refineid-auth); the operation then ends
+  before every verification and, without sending one, refuses one
+  remaining attempt (the last try) and an out-of-range or unreadable
+  status that is not "verified" (`check_retry_floor_with_scheme` in refineid-auth); the operation then ends
   as `retry_floor` and the holder is told the PUK can set a new PIN on the
   phone. At no attempts left or a blocked PIN the VERIFY goes out and the
   card answers for itself, spending nothing: the operation ends as
