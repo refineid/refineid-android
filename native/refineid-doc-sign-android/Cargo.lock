@@ -669,13 +669,13 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "refineid-ber"
-version = "26.12.6"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#5a62b67377692b6550166c3bd414a1d7628e3c3c"
+version = "26.12.7"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#8392c0e1c6060c717edf25c58944bce9b8884333"
 
 [[package]]
 name = "refineid-cms"
-version = "26.12.6"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#5a62b67377692b6550166c3bd414a1d7628e3c3c"
+version = "26.12.7"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#8392c0e1c6060c717edf25c58944bce9b8884333"
 dependencies = [
  "base64ct",
  "const-oid",
@@ -693,8 +693,8 @@ dependencies = [
 
 [[package]]
 name = "refineid-digest"
-version = "26.12.6"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#5a62b67377692b6550166c3bd414a1d7628e3c3c"
+version = "26.12.7"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#8392c0e1c6060c717edf25c58944bce9b8884333"
 dependencies = [
  "md-5",
  "sha1",
@@ -703,8 +703,8 @@ dependencies = [
 
 [[package]]
 name = "refineid-doc-sign"
-version = "26.12.6"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#5a62b67377692b6550166c3bd414a1d7628e3c3c"
+version = "26.12.7"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#8392c0e1c6060c717edf25c58944bce9b8884333"
 dependencies = [
  "base64ct",
  "const-oid",
@@ -735,8 +735,8 @@ dependencies = [
 
 [[package]]
 name = "refineid-remote"
-version = "26.12.6"
-source = "git+https://github.com/RefineID/refineid-core.git?branch=main#5a62b67377692b6550166c3bd414a1d7628e3c3c"
+version = "26.12.7"
+source = "git+https://github.com/RefineID/refineid-core.git?branch=main#8392c0e1c6060c717edf25c58944bce9b8884333"
 dependencies = [
  "refineid-digest",
 ]
@@ -846,9 +846,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.156"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ff6772e1658675ee7446b4443a9723add91340a1081c4e31432767c910f7cc3"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
