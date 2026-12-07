@@ -24,8 +24,8 @@ class PasskeyClientDataTest {
     @Test
     fun `client data naming the package before cross-origin is matched too`() {
         val serialized =
-            "{\"type\":\"webauthn.create\",\"challenge\":\"$CHALLENGE\",\"origin\":\"$ORIGIN\"," +
-                "\"androidPackageName\":\"$PACKAGE\",\"crossOrigin\":false}"
+            """{"type":"webauthn.create","challenge":"$CHALLENGE","origin":"$ORIGIN",""" +
+                """"androidPackageName":"$PACKAGE","crossOrigin":false}"""
         val clientData =
             PasskeyClientData.of(
                 requestJson(ALGORITHM_ES256),
@@ -44,7 +44,7 @@ class PasskeyClientDataTest {
                 requestJson(ALGORITHM_ES256),
                 ORIGIN,
                 PACKAGE,
-                clientData("{\"type\":\"webauthn.get\"}"),
+                clientData("""{"type":"webauthn.get"}"""),
                 PasskeyClientData.Kind.CREATE,
             )
         assertNull(clientData)
@@ -53,8 +53,8 @@ class PasskeyClientDataTest {
     @Test
     fun `a challenge that would break the client data is refused`() {
         val request =
-            "{\"challenge\":\"a\\\"b\",\"user\":{\"id\":\"" + USER +
-                "\"},\"pubKeyCredParams\":[{\"type\":\"public-key\",\"alg\":" + ALGORITHM_ES256 + "}]}"
+            """{"challenge":"a\"b","user":{"id":"$USER"},""" +
+                """"pubKeyCredParams":[{"type":"public-key","alg":$ALGORITHM_ES256}]}"""
         val clientData =
             PasskeyClientData.of(
                 request,
@@ -69,7 +69,7 @@ class PasskeyClientDataTest {
     @Test
     fun `client data carrying Chromium's extra member is matched`() {
         val serialized =
-            "{\"type\":\"webauthn.create\",\"challenge\":\"$CHALLENGE\",\"origin\":\"$ORIGIN\"" +
+            """{"type":"webauthn.create","challenge":"$CHALLENGE","origin":"$ORIGIN""" + "\"" +
                 PasskeyClientData.CHROMIUM_EXTRA_KEYS_MEMBER + "}"
         val clientData =
             PasskeyClientData.of(
@@ -99,8 +99,8 @@ class PasskeyClientDataTest {
         ClientDataHash.of(MessageDigest.getInstance("SHA-256").digest(serialized.toByteArray()))!!
 
     private fun requestJson(algorithm: Int): String =
-        "{\"challenge\":\"" + CHALLENGE + "\",\"user\":{\"id\":\"" + USER +
-            "\"},\"pubKeyCredParams\":[{\"type\":\"public-key\",\"alg\":" + algorithm + "}]}"
+        """{"challenge":"$CHALLENGE","user":{"id":"$USER"},""" +
+            """"pubKeyCredParams":[{"type":"public-key","alg":$algorithm}]}"""
 
     private companion object {
         private const val CHALLENGE = "challenge"
@@ -109,7 +109,7 @@ class PasskeyClientDataTest {
         private const val PACKAGE = "fi.refineid.android"
         private const val ALGORITHM_ES256 = -7
         private const val SERIALIZED =
-            "{\"type\":\"webauthn.create\",\"challenge\":\"$CHALLENGE\",\"origin\":\"$ORIGIN\"," +
-                "\"crossOrigin\":false,\"androidPackageName\":\"$PACKAGE\"}"
+            """{"type":"webauthn.create","challenge":"$CHALLENGE","origin":"$ORIGIN",""" +
+                """"crossOrigin":false,"androidPackageName":"$PACKAGE"}"""
     }
 }

@@ -50,13 +50,14 @@ internal class PasskeyClientData private constructor(
          * one of the candidates.
          */
         internal const val CHROMIUM_EXTRA_KEYS_MEMBER =
-            ",\"other_keys_can_be_added_here\":\"do not compare clientDataJSON against a template. See https://goo.gl/yabPex\""
+            ""","other_keys_can_be_added_here":"do not compare clientDataJSON """ +
+                """against a template. See https://goo.gl/yabPex""" + QUOTE
         private const val HTTPS_PREFIX = "https://"
         private const val HTTP_PREFIX = "http://"
         private const val EQUALS_SIGN = '='
         private const val HYPHEN = '-'
         private const val UNDERSCORE = '_'
-        private const val FORBIDDEN_ORIGIN_CHARACTERS = "\"\\ \t\n\r"
+        private val FORBIDDEN_ORIGIN_CHARACTERS = setOf('"', '\\', ' ', '\t', '\n', '\r')
 
         /**
          * The client data for a request, or null when the request names no
