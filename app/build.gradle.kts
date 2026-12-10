@@ -28,6 +28,7 @@ val docSignHostLibrary =
     docSignCrateDirectory.file("target/debug/" + System.mapLibraryName("refineid_doc_sign_android"))
 val minimumAndroidApi = 33
 val currentAndroidApi = 37
+val currentAndroidApiMinor = 2
 val androidAbis = listOf("arm64-v8a", "x86_64")
 val abiTargetArgs = androidAbis.flatMap { abi -> listOf("-t", abi) }
 
@@ -257,7 +258,12 @@ val envSigningCredentials: SigningCredentials? =
 
 android {
     namespace = "fi.refineid.android"
-    compileSdk = currentAndroidApi
+    compileSdk {
+        version =
+            release(currentAndroidApi) {
+                minorApiLevel = currentAndroidApiMinor
+            }
+    }
     ndkVersion = "28.2.13676358"
 
     defaultConfig {

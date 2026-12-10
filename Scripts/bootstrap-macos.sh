@@ -41,10 +41,15 @@ fi
 # The Gradle build and CI workflow are the single source of truth for pinned versions.
 ndk_version=$(sed -n 's/^ *ndkVersion = "\(.*\)"$/\1/p' app/build.gradle.kts)
 platform_api=$(sed -n 's/^val currentAndroidApi = \([0-9]*\)$/\1/p' app/build.gradle.kts)
+platform_minor=$(sed -n 's/^val currentAndroidApiMinor = \([0-9]*\)$/\1/p' app/build.gradle.kts)
 cargo_ndk_version=$(sed -n 's/^ *tool: cargo-ndk@\([0-9][0-9.]*\)$/\1/p' .github/workflows/check.yml)
 if [[ -z "${ndk_version}" || -z "${platform_api}" || -z "${cargo_ndk_version}" ]]; then
   echo "Error: could not read pinned NDK, Android API, or cargo-ndk version." >&2
   exit 1
+fi
+platform_spec="${platform_api}"
+if [[ -n "${platform_minor}" ]]; then
+  platform_spec="${platform_api}.${platform_minor}"
 fi
 
 for formula in "${brew_formulas[@]}"; do
@@ -66,11 +71,15 @@ fi
 echo "Accepting Android SDK licenses..."
 "${sdkmanager}" --sdk_root="${sdk_root}" --licenses < <(yes) >/dev/null
 
-echo "Installing SDK platform ${platform_api} and NDK ${ndk_version}..."
+echo "Installing SDK platform ${platform_spec} and NDK ${ndk_version}..."
 # Since the Android 16 minor-release scheme the platform package may carry an
-# explicit minor version, so fall back to the ".0" name for the same API level.
-"${sdkmanager}" --sdk_root="${sdk_root}" "platforms;android-${platform_api}" ||
-  "${sdkmanager}" --sdk_root="${sdk_root}" "platforms;android-${platform_api}.0"
+# explicit minor version, so fall back to the ".0" name when no minor is pinned.
+if [[ -n "${platform_minor}" ]]; then
+  "${sdkmanager}" --sdk_root="${sdk_root}" "platforms;android-${platform_spec}"
+else
+  "${sdkmanager}" --sdk_root="${sdk_root}" "platforms;android-${platform_api}" ||
+    "${sdkmanager}" --sdk_root="${sdk_root}" "platforms;android-${platform_api}.0"
+fi
 "${sdkmanager}" --sdk_root="${sdk_root}" "ndk;${ndk_version}"
 
 if [[ ! -f local.properties ]]; then

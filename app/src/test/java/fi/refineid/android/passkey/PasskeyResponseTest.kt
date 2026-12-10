@@ -80,7 +80,7 @@ class PasskeyResponseTest {
         private val PUBLIC_KEY_SPKI = "public-key-spki".toByteArray(Charsets.UTF_8)
 
         private const val CLIENT_DATA =
-            "{\"type\":\"webauthn.create\",\"challenge\":\"challenge\"," +
-                "\"origin\":\"https://example.test\",\"crossOrigin\":false}"
+            """{"type":"webauthn.create","challenge":"challenge",""" +
+                """"origin":"https://example.test","crossOrigin":false}"""
     }
 }

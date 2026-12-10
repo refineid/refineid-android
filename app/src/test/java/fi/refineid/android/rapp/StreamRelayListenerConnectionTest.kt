@@ -383,7 +383,11 @@ class StreamRelayListenerConnectionTest {
 
                 peer(listener).use { peerB ->
                     awaitCondition("peer B never connected") { events == listOf(CONNECTED, DISCONNECTED, CONNECTED) }
-                    runCatching { peerA.sendFrame(FROM_A_LATE) }
+                    try {
+                        peerA.sendFrame(FROM_A_LATE)
+                    } catch (_: IOException) {
+                        // Peer A may already have closed after the drop.
+                    }
                     peerB.sendFrame(FROM_B)
                     awaitCondition("peer B's frame never arrived") { FROM_B in events }
                 }
@@ -483,7 +487,13 @@ class StreamRelayListenerConnectionTest {
         try {
             repeat(STRESS_PEERS) { index ->
                 peer(listener).use { socket ->
-                    repeat(FRAMES_PER_PEER) { runCatching { socket.sendFrame("$FROM_A $index") } }
+                    repeat(FRAMES_PER_PEER) {
+                        try {
+                            socket.sendFrame("$FROM_A $index")
+                        } catch (_: IOException) {
+                            // The dropper may close the socket mid-send.
+                        }
+                    }
                 }
             }
         } finally {

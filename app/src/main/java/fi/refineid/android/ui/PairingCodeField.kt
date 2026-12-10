@@ -11,13 +11,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -56,6 +63,31 @@ internal fun PairingCodeField(
 ) {
     val label = stringResource(R.string.pairing_code)
     var focused by remember { mutableStateOf(false) }
+    val state = rememberTextFieldState(initialText = value)
+    val currentValue by rememberUpdatedState(value)
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val currentOnComplete by rememberUpdatedState(onComplete)
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) {
+            state.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { typed ->
+            if (!currentEnabled) return@collect
+            val filtered = RappPairingCode.filterEntry(typed)
+            if (filtered != typed) {
+                state.setTextAndPlaceCursorAtEnd(filtered)
+            }
+            if (filtered != currentValue) {
+                val completes =
+                    !RappPairingCode.isCompleteEntry(currentValue) && RappPairingCode.isCompleteEntry(filtered)
+                currentOnValueChange(filtered)
+                if (completes) currentOnComplete(filtered)
+            }
+        }
+    }
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(CODE_FIELD_SPACING_DP.dp),
@@ -114,14 +146,7 @@ internal fun PairingCodeField(
                 }
             }
             BasicTextField(
-                value = value,
-                onValueChange = { typed ->
-                    if (!enabled) return@BasicTextField
-                    val filtered = RappPairingCode.filterEntry(typed)
-                    val completes = !RappPairingCode.isCompleteEntry(value) && RappPairingCode.isCompleteEntry(filtered)
-                    onValueChange(filtered)
-                    if (completes) onComplete(filtered)
-                },
+                state = state,
                 modifier =
                     Modifier
                         .matchParentSize()
@@ -130,13 +155,20 @@ internal fun PairingCodeField(
                         .testTag(UiAutomationIds.PAIRING_CODE_FIELD)
                         .semantics { contentDescription = label },
                 enabled = enabled,
+                inputTransformation =
+                    InputTransformation {
+                        val filtered = RappPairingCode.filterEntry(asCharSequence().toString())
+                        if (filtered != asCharSequence().toString()) {
+                            replace(0, length, filtered)
+                        }
+                    },
                 textStyle = TextStyle(color = Color.Transparent),
                 keyboardOptions =
                     KeyboardOptions(
                         keyboardType = KeyboardType.Ascii,
                         autoCorrectEnabled = false,
                     ),
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 cursorBrush = SolidColor(Color.Transparent),
             )
         }
