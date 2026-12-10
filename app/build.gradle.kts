@@ -596,7 +596,13 @@ fun registerHostBuild(
     inputs.file(crateDirectory.file("Cargo.lock"))
     inputs.dir(crateDirectory.dir("src"))
     outputs.file(hostLibrary)
-    commandLine("cargo", "build", "--locked")
+    commandLine(
+        "cargo",
+        "build",
+        "--locked",
+        "--target-dir",
+        crateDirectory.dir("target").asFile.absolutePath,
+    )
 }
 
 val buildRappHostDebug =

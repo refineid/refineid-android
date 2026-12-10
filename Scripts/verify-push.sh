@@ -18,9 +18,9 @@ source Scripts/gradle-environment.sh
 ./gradlew check
 
 if command -v cargo-audit > /dev/null || cargo audit --version > /dev/null 2>&1; then
-  (cd native/refineid-android-core && cargo audit)
-  (cd native/refineid-rapp-android && cargo audit)
-  (cd native/refineid-doc-sign-android && cargo audit)
+  (cd native/refineid-android-core && cargo audit -D warnings)
+  (cd native/refineid-rapp-android && cargo audit -D warnings)
+  (cd native/refineid-doc-sign-android && cargo audit -D warnings)
 fi
 
 echo "pre-push gates passed"
