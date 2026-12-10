@@ -67,7 +67,7 @@ jobs:
             [ -f "$lock" ] || continue
             found=1
             echo "::group::$lock"
-            cargo audit --file "$lock" || status=1
+            cargo audit -D warnings --file "$lock" || status=1
             echo "::endgroup::"
           done
           if [ "$found" -eq 0 ]; then
