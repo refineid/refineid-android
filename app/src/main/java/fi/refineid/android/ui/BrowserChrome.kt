@@ -30,8 +30,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.selectAll
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -66,10 +70,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -191,12 +193,12 @@ internal fun BrowserToolbar(
     desktopSite: Boolean = false,
     onToggleDesktopSite: () -> Unit = {},
 ) {
-    var field by remember { mutableStateOf(TextFieldValue("")) }
+    val field = rememberTextFieldState()
     var focused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(page.url, focused) {
         // A page's address drops the scheme a holder never types.
-        if (!focused) field = TextFieldValue(BrowserAddress.of(page.url)?.text ?: page.url)
+        if (!focused) field.setTextAndPlaceCursorAtEnd(BrowserAddress.of(page.url)?.text ?: page.url)
     }
     val leaveAddress: () -> Unit = {
         focused = false
@@ -206,7 +208,7 @@ internal fun BrowserToolbar(
         leaveAddress()
         onNavigate(typed)
     }
-    val suggestions = if (focused) BrowserSessionHistory.process.suggestions(field.text) else emptyList()
+    val suggestions = if (focused) BrowserSessionHistory.process.suggestions(field.text.toString()) else emptyList()
 
     Column(modifier = modifier.fillMaxWidth()) {
         Surface(
@@ -240,13 +242,12 @@ internal fun BrowserToolbar(
                         )
                     }
                     BrowserAddressBar(
-                        field = field,
-                        onFieldChange = { field = it },
+                        state = field,
                         onFocusChanged = { isFocused ->
                             focused = isFocused
                             if (isFocused) {
                                 // A tap on the address takes it whole, ready to replace.
-                                field = field.copy(selection = TextRange(0, field.text.length))
+                                field.edit { selectAll() }
                             }
                         },
                         onGo = go,
@@ -315,8 +316,7 @@ internal fun BrowserToolbar(
 @Suppress("FunctionName", "ktlint:standard:function-naming")
 @Composable
 private fun BrowserAddressBar(
-    field: TextFieldValue,
-    onFieldChange: (TextFieldValue) -> Unit,
+    state: TextFieldState,
     onFocusChanged: (Boolean) -> Unit,
     onGo: (String) -> Unit,
     onReload: () -> Unit,
@@ -332,14 +332,13 @@ private fun BrowserAddressBar(
         border = BorderStroke(ADDRESS_BAR_BORDER_WIDTH, MaterialTheme.colorScheme.outline),
     ) {
         BasicTextField(
-            value = field,
-            onValueChange = onFieldChange,
+            state = state,
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .onFocusChanged { state -> onFocusChanged(state.isFocused) }
+                    .onFocusChanged { focusState -> onFocusChanged(focusState.isFocused) }
                     .testTag(UiAutomationIds.BROWSER_URL_FIELD),
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle =
                 MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurface,
@@ -351,8 +350,8 @@ private fun BrowserAddressBar(
                     keyboardType = KeyboardType.Uri,
                     imeAction = ImeAction.Go,
                 ),
-            keyboardActions = KeyboardActions(onGo = { onGo(field.text) }),
-            decorationBox = { innerTextField ->
+            onKeyboardAction = { onGo(state.text.toString()) },
+            decorator = { innerTextField ->
                 Row(
                     modifier =
                         Modifier

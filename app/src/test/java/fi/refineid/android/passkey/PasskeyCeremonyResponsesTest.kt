@@ -227,7 +227,7 @@ class PasskeyCeremonyResponsesTest {
         private const val SERIAL_NUMBER = 1
         private const val NOT_BEFORE = "20260101000000Z"
         private const val NOT_AFTER = "20270101000000Z"
-        private const val CLIENT_DATA = "{\"type\":\"webauthn.get\"}"
+        private const val CLIENT_DATA = """{"type":"webauthn.get"}"""
         private const val USER_HANDLE = "account-handle"
 
         /** One byte short of the card's P-384 signature. */

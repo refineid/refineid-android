@@ -65,10 +65,15 @@ jobs:
         run: |
           ndk_version=$(sed -n 's/^ *ndkVersion = "\(.*\)"$/\1/p' app/build.gradle.kts)
           platform_api=$(sed -n 's/^val currentAndroidApi = \([0-9]*\)$/\1/p' app/build.gradle.kts)
+          platform_minor=$(sed -n 's/^val currentAndroidApiMinor = \([0-9]*\)$/\1/p' app/build.gradle.kts)
           sdkmanager="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "${sdkmanager}" --licenses > /dev/null || true
-          "${sdkmanager}" "platforms;android-${platform_api}" ||
-            "${sdkmanager}" "platforms;android-${platform_api}.0"
+          if [ -n "${platform_minor}" ]; then
+            "${sdkmanager}" "platforms;android-${platform_api}.${platform_minor}"
+          else
+            "${sdkmanager}" "platforms;android-${platform_api}" ||
+              "${sdkmanager}" "platforms;android-${platform_api}.0"
+          fi
           if [ ! -d "${ANDROID_HOME}/ndk/${ndk_version}" ]; then
             "${sdkmanager}" "ndk;${ndk_version}"
           fi

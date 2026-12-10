@@ -97,10 +97,10 @@ internal object CertificateHolderName {
     private val IDENTIFIER_TOKEN = "[0-9A-Za-z]{6,12}".toRegex()
 
     /** An RFC 2253 commonName value, its backslash escapes kept. */
-    private val COMMON_NAME = "(?:^|,)\\s*CN=((?:[^,\\\\]|\\\\.)*)".toRegex()
+    private val COMMON_NAME = """(?:^|,)\s*CN=((?:[^,\\]|\\.)*)""".toRegex()
 
     /** An RFC 2253 organizationName value, its backslash escapes kept. */
-    private val ORGANIZATION_NAME = "(?:^|,)\\s*O=((?:[^,\\\\]|\\\\.)*)".toRegex()
+    private val ORGANIZATION_NAME = """(?:^|,)\s*O=((?:[^,\\]|\\.)*)""".toRegex()
     private val ESCAPED_CHARACTER = "\\\\(.)".toRegex()
     private const val ORGANIZATION_SEPARATOR = ", "
 }
