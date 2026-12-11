@@ -1,0 +1,90 @@
+# Copyright 2026 Petri Koistinen. Licensed under the Apache License, Version 2.0.
+#
+# Separate nightly and manual Rust hardening checks for the Android native
+# crates on Linux. Never triggered on pull requests so PR review stays fast.
+
+name: hardening
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "45 3 * * *"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: Coverage (llvm-cov)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install llvm-tools component
+        run: rustup component add llvm-tools
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            native/refineid-android-core
+            native/refineid-doc-sign-android
+
+      - name: Measure coverage on native Rust crates
+        run: |
+          set -euo pipefail
+          for dir in native/refineid-android-core native/refineid-doc-sign-android; do
+            echo "=== $dir ==="
+            (cd "$dir" && cargo llvm-cov --locked --summary-only)
+          done
+
+  mutants:
+    name: Mutation testing (cargo-mutants)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: cargo-mutants
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            native/refineid-android-core
+            native/refineid-doc-sign-android
+
+      - name: Run cargo-mutants on native Rust crates
+        run: |
+          set -uo pipefail
+          overall=0
+          for dir in native/refineid-android-core native/refineid-doc-sign-android; do
+            echo "=== $dir ==="
+            rc=0
+            (cd "$dir" && cargo mutants --jobs 2 --timeout 120 -- --locked) || rc=$?
+            if [ "$rc" -eq 2 ]; then
+              echo "::warning::cargo-mutants found surviving mutants in $dir"
+            elif [ "$rc" -ne 0 ]; then
+              overall="$rc"
+            fi
+          done
+          exit "$overall"
